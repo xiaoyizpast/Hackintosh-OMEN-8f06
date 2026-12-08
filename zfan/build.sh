@@ -1,0 +1,99 @@
+#!/bin/bash
+# 在 macOS 上编译 ECFanPMIO.kext (0.2) 与 Zfan.app (2.4.0)（无需 Xcode 工程）
+# 用法：bash zfan/build.sh
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SDK="$(xcrun --sdk macosx --show-sdk-path)"
+CXX="$(xcrun --find clang++)"
+SWIFTC="$(xcrun --find swiftc)"
+KERN="$SDK/System/Library/Frameworks/Kernel.framework/Headers"
+IOKIT="$SDK/System/Library/Frameworks/IOKit.framework/Headers"
+
+echo "SDK    : $SDK"
+echo "CXX    : $CXX"
+echo "SWIFTC : $SWIFTC"
+
+# 1. 编译 ECFanPMIO.kext
+echo
+echo "==> [1/2] 编译 ECFanPMIO.kext ..."
+KDIR="$HERE/kext"
+rm -rf "$KDIR/build" "$KDIR/ECFanPMIO.kext"
+mkdir -p "$KDIR/build" "$KDIR/ECFanPMIO.kext/Contents/MacOS"
+
+CFLAGS=(
+  -arch x86_64
+  -mkernel
+  -fapple-kext
+  -fno-rtti
+  -fno-exceptions
+  -fno-common
+  -nostdinc++
+  -Os
+  -I"$KERN"
+  -I"$IOKIT"
+  -I"$SDK/usr/include"
+  -D__KERNEL__
+  -DKERNEL
+)
+
+"$CXX" "${CFLAGS[@]}" -c "$KDIR/ECFanPMIO.cpp" -o "$KDIR/build/ECFanPMIO.o"
+
+LIBS=(-lkmod)
+if [ -f "$SDK/usr/lib/libcc_kext.a" ]; then
+  LIBS+=(-lcc_kext)
+fi
+
+"$CXX" -arch x86_64 -mkernel -nostdlib -Wl,-kext -Wl,-all_load \
+  "$KDIR/build/ECFanPMIO.o" \
+  -o "$KDIR/ECFanPMIO.kext/Contents/MacOS/ECFanPMIO" \
+  -L"$SDK/usr/lib" "${LIBS[@]}"
+
+cp "$KDIR/Info.plist" "$KDIR/ECFanPMIO.kext/Contents/Info.plist"
+plutil -lint "$KDIR/ECFanPMIO.kext/Contents/Info.plist"
+codesign --force --sign - --timestamp=none "$KDIR/ECFanPMIO.kext"
+rm -rf "$KDIR/build"
+echo "OK -> $KDIR/ECFanPMIO.kext"
+file "$KDIR/ECFanPMIO.kext/Contents/MacOS/ECFanPMIO" || true
+kextutil -n "$KDIR/ECFanPMIO.kext" 2>&1 || echo "(kextutil 告警在 OpenCore 注入时通常可忽略)"
+
+# 2. 编译 Zfan.app
+echo
+echo "==> [2/2] 编译 Zfan.app ..."
+APP="$HERE/Zfan.app"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+
+"$SWIFTC" -O -target x86_64-apple-macosx12.0 \
+  "$HERE/src/main.swift" \
+  -framework Cocoa -framework IOKit \
+  -o "$APP/Contents/MacOS/FanControl"
+
+cat > "$APP/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+  <key>CFBundleExecutable</key><string>FanControl</string>
+  <key>CFBundleIdentifier</key><string>com.local.zfan</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleName</key><string>Zfan</string>
+  <key>CFBundleDisplayName</key><string>Zfan</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>2.4.0</string>
+  <key>CFBundleVersion</key><string>240</string>
+  <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+PLIST
+
+plutil -lint "$APP/Contents/Info.plist"
+codesign --force --sign - --timestamp=none "$APP"
+echo "OK -> $APP"
+
+echo
+echo "编译完成！下一步运行："
+echo "  sudo bash \"$HERE/setup.sh\""
+echo "重启后验证："
+echo "  sysctl kern.cppc kern.ecpl kern.ecfan"
+echo "  fan profile office"

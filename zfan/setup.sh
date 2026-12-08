@@ -28,7 +28,7 @@ say "Model: $MODEL"
 # 定位脚本目录与 EFI
 HERE=$(cd "$(dirname "$0")" && pwd)
 KEXT_SRC="$HERE/kext/ECFanPMIO.kext"
-[[ -d "$KEXT_SRC" ]] || die "找不到 $KEXT_SRC"
+[[ -d "$KEXT_SRC" ]] || die "找不到 $KEXT_SRC（请先运行 bash zfan/build.sh 编译）"
 
 ESP=$(diskutil list | awk '/EFI EFI/ {print $NF; exit}')
 [[ -n "$ESP" ]] || die "找不到 EFI 分区"
@@ -55,7 +55,7 @@ for e in k:
         e["Enabled"] = True
         break
 else:
-    k.append({"Arch":"x86_64","BundlePath":"ECFanPMIO.kext","Comment":"Zfan EC fan control",
+    k.append({"Arch":"x86_64","BundlePath":"ECFanPMIO.kext","Comment":"Zfan EC fan/power/CPPC control",
               "Enabled":True,"ExecutablePath":"Contents/MacOS/ECFanPMIO","MaxKernel":"","MinKernel":"",
               "PlistPath":"Contents/Info.plist"})
 plistlib.dump(d, open(p, "wb"), sort_keys=False)
@@ -66,15 +66,17 @@ ok "ECFanPMIO.kext 已写入并启用"
 # 安装 App / CLI / 自启
 ask "安装 Zfan.app、fan、amd-epp 与登录自启。继续？" || exit 0
 APP_SRC=""
-for c in "$HERE/../Zfan.app" "/Applications/Zfan.app"; do
+for c in "$HERE/Zfan.app" "$HERE/../Zfan.app" "/Applications/Zfan.app"; do
   [[ -d "$c" ]] && APP_SRC="$c" && break
 done
 if [[ -n "$APP_SRC" ]]; then
-  rm -rf "/Applications/Zfan.app"
-  cp -R "$APP_SRC" "/Applications/Zfan.app"
-  ok "Zfan.app 已安装"
+  if [[ "$APP_SRC" != "/Applications/Zfan.app" ]]; then
+    rm -rf "/Applications/Zfan.app"
+    cp -R "$APP_SRC" "/Applications/Zfan.app"
+  fi
+  ok "Zfan.app 已安装（来源：$APP_SRC）"
 else
-  warn "未找到 Zfan.app，跳过 App 安装（可稍后安装 Zfan-2.3.0.pkg）"
+  warn "未找到 Zfan.app，跳过 App 安装（可先运行 bash zfan/build.sh 编译，或安装 Release 包）"
 fi
 install -d /usr/local/bin
 [[ -f "$HERE/bin/fan" ]] && install -m 755 "$HERE/bin/fan" /usr/local/bin/fan && ok "fan 已安装"
@@ -106,10 +108,12 @@ ok "开机守护已安装"
 # 校验
 if sysctl kern.ecfan >/dev/null 2>&1; then
   ok "kern.ecfan 可用：$(sysctl -n kern.ecfan)"
+  sysctl kern.cppc >/dev/null 2>&1 && ok "kern.cppc 可用：$(sysctl -n kern.cppc)" || warn "kern.cppc 暂不可用（需先 bash zfan/build.sh 并重启加载 0.2 kext）"
+  sysctl kern.ecpl >/dev/null 2>&1 && ok "kern.ecpl 可用：$(sysctl -n kern.ecpl)" || warn "kern.ecpl 暂不可用（需先 bash zfan/build.sh 并重启加载 0.2 kext）"
 else
   warn "kern.ecfan 暂不可用，需要重启加载 kext"
 fi
 
 say ""
-say "完成。请重启一次，然后打开 Zfan.app。"
+say "完成。请重启一次，然后打开 Zfan.app（或运行 fan profile office）。"
 say "恢复：删掉 EFI 里的 ECFanPMIO.kext 或回滚 $BACKUP"

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Zfan boot takeover: apply the last saved fan/EPP/CPB state before login.
+# Zfan boot takeover: apply the last saved fan/EPP/CPB/CPPC/EC power limit state before login.
 PATH=/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin
 STATE=/Users/Shared/zfan-state.plist
 LOG=/var/log/zfan-boot.log
@@ -16,30 +16,69 @@ while ! sysctl -n kern.ecfan >/dev/null 2>&1; do
   sleep 2
 done
 
+has_cppc=0; sysctl -n kern.cppc >/dev/null 2>&1 && has_cppc=1
+has_ecpl=0; sysctl -n kern.ecpl >/dev/null 2>&1 && has_ecpl=1
+
 get() { $PB -c "Print :$1" "$STATE" 2>/dev/null; }
 fan=$(get fanPreset); curve=$(get curveOn)
 epp=$(get eppPreset); cpb=$(get cpbOff); batt=$(get batteryAuto)
+cppc_max=$(get cppcMax); ecpl=$(get ecPowerLimit)
 [ -n "$fan" ] || fan=auto
+[ -n "$cppc_max" ] || cppc_max=0
+[ -n "$ecpl" ] || ecpl=keep
+
+epp_to_val() {
+  case "$1" in
+    1) echo 0 ;;
+    2) echo 64 ;;
+    3) echo 128 ;;
+    4) echo 192 ;;
+    5) echo 255 ;;
+    *) echo 0 ;;
+  esac
+}
 
 on_battery=0
 pmset -g batt 2>/dev/null | grep -q "Battery Power" && on_battery=1
 
-# EPP + CPB
+# EPP + CPB + CPPC + EC power limit
 if [ "$batt" = "true" ] && [ "$on_battery" = "1" ]; then
-  "$Z" on >/dev/null 2>&1; "$Z" value 255 >/dev/null 2>&1
+  if [ "$has_cppc" = "1" ]; then
+    sysctl kern.cppc_set="37:76:255" >/dev/null 2>&1
+  else
+    "$Z" on >/dev/null 2>&1; "$Z" value 255 >/dev/null 2>&1
+  fi
+  if [ "$has_ecpl" = "1" ]; then
+    sysctl kern.ecpl_set="25" >/dev/null 2>&1
+  fi
   "$Z" cpb off >/dev/null 2>&1
-  note "battery auto: EPP 255, CPB off"
+  note "battery auto: cppc=37:76:255 (has=$has_cppc), ecpl=25W (has=$has_ecpl), CPB off"
 else
-  case "$epp" in
-    0) "$Z" off >/dev/null 2>&1 ;;
-    1) "$Z" on >/dev/null 2>&1; "$Z" value 0 >/dev/null 2>&1 ;;
-    2) "$Z" on >/dev/null 2>&1; "$Z" value 64 >/dev/null 2>&1 ;;
-    3) "$Z" on >/dev/null 2>&1; "$Z" value 128 >/dev/null 2>&1 ;;
-    4) "$Z" on >/dev/null 2>&1; "$Z" value 192 >/dev/null 2>&1 ;;
-    5) "$Z" on >/dev/null 2>&1; "$Z" value 255 >/dev/null 2>&1 ;;
-  esac
+  if [ "$has_cppc" = "1" ] && [ "$cppc_max" -gt 0 ] 2>/dev/null; then
+    ev=$(epp_to_val "$epp")
+    sysctl kern.cppc_set="37:${cppc_max}:${ev}" >/dev/null 2>&1
+    note "CPPC applied: 37:${cppc_max}:${ev}"
+  else
+    case "$epp" in
+      0) "$Z" off >/dev/null 2>&1 ;;
+      1) "$Z" on >/dev/null 2>&1; "$Z" value 0 >/dev/null 2>&1 ;;
+      2) "$Z" on >/dev/null 2>&1; "$Z" value 64 >/dev/null 2>&1 ;;
+      3) "$Z" on >/dev/null 2>&1; "$Z" value 128 >/dev/null 2>&1 ;;
+      4) "$Z" on >/dev/null 2>&1; "$Z" value 192 >/dev/null 2>&1 ;;
+      5) "$Z" on >/dev/null 2>&1; "$Z" value 255 >/dev/null 2>&1 ;;
+    esac
+    if [ "$has_cppc" = "1" ] && [ "${epp:-0}" -gt 0 ] 2>/dev/null; then
+      sysctl kern.cppc_set="epp=$(epp_to_val "$epp")" >/dev/null 2>&1
+    fi
+  fi
+
+  if [ "$has_ecpl" = "1" ] && [ "$ecpl" != "keep" ] && [ -n "$ecpl" ]; then
+    sysctl kern.ecpl_set="$ecpl" >/dev/null 2>&1
+    note "EC power limit applied: $ecpl"
+  fi
+
   if [ "$cpb" = "true" ]; then "$Z" cpb off >/dev/null 2>&1; else "$Z" cpb on >/dev/null 2>&1; fi
-  note "EPP preset $epp, CPB off=$cpb"
+  note "EPP preset $epp, CPB off=$cpb, cppcMax=$cppc_max, ecpl=$ecpl"
 fi
 
 # fan

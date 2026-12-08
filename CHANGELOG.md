@@ -1,3 +1,14 @@
+## 2026-12-09
+
+- zfan: 2.4.0 / `ECFanPMIO` 0.2（源码更新，需在 macOS 下运行 `bash zfan/build.sh` 重新编译）
+  - 新增 AMD CPPC 频率上限控制（`kern.cppc` / `kern.cppc_set`）：CPUID 校验 `AuthenticAMD` + `X86_FEATURE_CPPC` 后经 `mp_rendezvous_no_intrs` 全核同步写 `MSR 0xC00102B3`，9955HX 线性标定 `Freq ≈ MaxPerf × 28.65 MHz`
+  - 新增纯 EC CPU 功耗墙控制（`kern.ecpl` / `kern.ecpl_set`）：直接读写 EC `0x37 (OSPL)` / `0x38 (OSPT)`（`15–85W` 或 `0xFE` 不限，停用 `HPOmenCap` 实测 25W 稳锁 `25.0 ± 0.1W`，无需 WMI/SMI）
+  - `ECFanPMIO.cpp` 加入 `IOLock` EC 并发互斥锁与双读一致性校验，修正 `kern.ecwrite` 白名单加入 `0x37/0x38/0x39`
+  - `Zfan.app` 性能页新增 4 套一键预设（`25W/35W/45W/55W`）、CPPC 与 EC 功耗墙下拉、电池自动省电防抖与 AC 自动恢复
+  - `fan` CLI 新增 `power` / `cppc` / `profile` 子命令；`zfan-boot.sh` 支持登录前恢复 CPPC 与 EC 功耗墙
+  - 新增 `zfan/build.sh` 一键编译 `.kext` 与 `Zfan.app`；`setup.sh` 优先从 `zfan/Zfan.app` 安装
+- docs: 更新 `PITFALLS-2.md`、`README.md`、`zfan/README.md`、`zfan/README.en.md`（附 `DSDT GM29` 逆向与实测标定表）
+
 ## 2026-11-22
 
 - audio: 新增 BlackHole + CamillaDSP 系统级 EQ（Small Speakers 曲线，近似 DTS/Realtek 调音）

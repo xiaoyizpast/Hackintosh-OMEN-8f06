@@ -1,9 +1,88 @@
 #!/bin/bash
-# 风扇控制：fan [status|auto|30-100|max]
+# Zfan CLI：风扇 / CPU 功耗墙 (EC 0x37/0x38) / CPU 频率上限 (CPPC MSR 0xC00102B3)
+# 用法：
+#   fan [status|auto|30-100|max]
+#   fan power [status|15-85|ospl:ospt|default|unlimited]
+#   fan cppc [status|eco|office|balanced|full|reset|max=N|mhz=M|min=N|epp=N|min:max:epp]
+#   fan profile [eco|office|balanced|full]
+set -u
+
+usage() {
+  cat <<'EOF'
+用法:
+  fan [status|auto|30-100|max]
+  fan power [status|15-85|ospl:ospt|default|unlimited]
+  fan cppc  [status|eco|office|balanced|full|reset|max=N|mhz=M|min=N|epp=N|min:max:epp]
+  fan profile [eco|office|balanced|full]
+
+推荐 profile（基于 9955HX + 8F06 实测）:
+  eco      EC 25W + CPPC 37:76:255   (≈ 2.19 GHz，续航/静音)
+  office   EC 35W + CPPC 37:115:192  (≈ 3.30 GHz，日常推荐)
+  balanced EC 45W + CPPC 37:135:128  (≈ 3.87 GHz，均衡编译)
+  full     EC 55W + CPPC 37:226:0    (原厂平衡默认/满血频率)
+EOF
+}
+
+need_oid() {
+  if ! sysctl -n "$1" >/dev/null 2>&1; then
+    echo "错误: $1 不可用（请先用 bash zfan/build.sh 编译并加载 ECFanPMIO.kext 0.2）" >&2
+    exit 1
+  fi
+}
+
 case "${1:-status}" in
-  status|"") sysctl -n kern.ecfan ;;
-  auto)  sysctl kern.ecfan_set=auto >/dev/null; sleep 3; sysctl -n kern.ecfan ;;
-  max)   sysctl kern.ecfan_set=100  >/dev/null; sleep 3; sysctl -n kern.ecfan ;;
-  [0-9]*) sysctl kern.ecfan_set="$1" >/dev/null; sleep 3; sysctl -n kern.ecfan ;;
-  *) echo "用法: fan [status|auto|30-100|max]"; exit 1 ;;
+  status|"")
+    sysctl -n kern.ecfan
+    sysctl -n kern.ecpl >/dev/null 2>&1 && echo "ecpl: $(sysctl -n kern.ecpl)"
+    sysctl -n kern.cppc >/dev/null 2>&1 && echo "cppc: $(sysctl -n kern.cppc)"
+    ;;
+  auto)
+    sysctl kern.ecfan_set=auto >/dev/null; sleep 3; sysctl -n kern.ecfan ;;
+  max)
+    sysctl kern.ecfan_set=100  >/dev/null; sleep 3; sysctl -n kern.ecfan ;;
+  power)
+    sub="${2:-status}"
+    need_oid kern.ecpl
+    if [ "$sub" = "status" ]; then
+      sysctl -n kern.ecpl
+    else
+      sysctl kern.ecpl_set="$sub" >/dev/null
+      sysctl -n kern.ecpl_set
+      sysctl -n kern.ecpl
+    fi
+    ;;
+  cppc)
+    sub="${2:-status}"
+    need_oid kern.cppc
+    if [ "$sub" = "status" ]; then
+      sysctl -n kern.cppc
+    else
+      sysctl kern.cppc_set="$sub" >/dev/null
+      sysctl -n kern.cppc_set
+      sysctl -n kern.cppc
+    fi
+    ;;
+  profile)
+    sub="${2:-}"
+    need_oid kern.ecpl_set
+    need_oid kern.cppc_set
+    case "$sub" in
+      eco)      pl="25"; cp="37:76:255" ;;
+      office)   pl="35"; cp="37:115:192" ;;
+      balanced) pl="45"; cp="37:135:128" ;;
+      full)     pl="55"; cp="full" ;;
+      *) usage; exit 1 ;;
+    esac
+    sysctl kern.ecpl_set="$pl" >/dev/null
+    sysctl kern.cppc_set="$cp" >/dev/null
+    echo "profile=$sub"
+    echo "ecpl: $(sysctl -n kern.ecpl)"
+    echo "cppc: $(sysctl -n kern.cppc)"
+    ;;
+  [0-9]*)
+    sysctl kern.ecfan_set="$1" >/dev/null; sleep 3; sysctl -n kern.ecfan ;;
+  -h|--help|help)
+    usage ;;
+  *)
+    usage; exit 1 ;;
 esac
