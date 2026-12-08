@@ -1,22 +1,31 @@
 # 新增踩坑记录（v1 之后）
 
-## 0. CPU 功耗与频率限制：不可调整
+## 0. CPU 功耗与频率限制：已突破（2026-12-09 更新）
 
-结论先说：**在 macOS 下无法设置 CPU 功耗墙，也无法精确限制最高频率。**
+> **最新结论**：此前认为「不可调整」是因为 ACPI WMI 死锁、以及误将 EC `0x30`（实为电池 `BTPL`）当作 PL1。2026-12-09 通过反编译本机 BIOS `F.04` DSDT（`\_SB.WMID.GM29`）与 PawnIO 实测，已找到**两条无需 WMI、无需 SMI、无需改 P-State 表的安全路径**，并已写入 **Zfan 2.4.0 / `ECFanPMIO.cpp` 0.2**（需在 macOS 下 `bash zfan/build.sh` 编译）：
 
 | 手段 | 结果 |
 |---|---|
-| BIOS WMI（PL1/PL2/PL4/TPP） | Windows 侧用 `hpqBIntM` 命令 `0x20008` / type `0x29`；macOS 没有 WMI 栈，内核求值 ACPI 会死锁 |
-| 写 P-State 表（MSR `0xC0010064`） | 改完 APG 频率不变（SMU 控制），且曾导致死机 |
-| EPP（`AMDRyzenCPMUPMUserClient` selector 24/25） | 只影响加速偏好，单核仍会到 5.5 GHz |
-| 关闭 CPB（MSR `0xC0010015`） | 26.7.2 + 9955HX 实测**无效**：负载仍到 5144 MHz |
-| SMU mailbox | 未公开 Zen 5 偏移，风险极高 |
+| **AMD CPPC `MaxPerf`（`MSR 0xC00102B3 bits[7:0]`）** | ✅ **强力生效！** 此前只改了 `EPP`（`bits[31:24]`），`MaxPerf` 仍停在 `226`。实测 `45–155` 区间严格线性：$\text{Freq (MHz)} \approx \text{MaxPerf} \times 28.65$（误差 < 0.5%）；同时 `MinPerf` 从 `76` 降到 `37` + `EPP=255` 可将空载从 `34–38W` 压到 `21–22.6W` |
+| **纯写 EC `0x37 (OSPL)` / `0x38 (OSPT)`** | ✅ **纯 EC 固件生效！** 停用 `HPOmenCap` 服务后直接写 `0x37/0x38=25`（不发 SMI `0xB2=0xE4`），8 进程满载 5 秒稳锁 **`24.94–25.12 W`**（温度倒降至 80°C）；`35W` 3 秒收敛到 `35.66 W`（75°C）。其中 `0x38 (OSPT)` 负责立即硬锁，`0x37 (OSPL)` 为长时参考 |
+| 纯写 EC `0x2A (NSPT)` / `0x2B (NFPT)` | ❌ 无效（NVPCF 通道，实测写 30 仍冲 94.88W / 98°C） |
+| BIOS WMI（`\_SB.WMID.WMAA`） | ❌ kext 内同步求值 ACPI 会死锁（原因：`EXBU`/`ERAM` 带 `Lock` 抢 `_GL`、`MUTZ`/`MUTS` 无限等待、`WSMI` 含 `Sleep(5)` 循环） |
+| 写 P-State 表（MSR `0xC0010064`） | ❌ 改完频率不变且易死机，**不要碰** |
+| 关闭 CPB（MSR `0xC0010015`） | ❌ 26.7.2 + 9955HX 实测无效（负载仍到 5144 MHz） |
+| SMU Mailbox（兜底） | 🟡 已通过 `PawnIO/RyzenSMU` 确认连通：`code_name=17`（GraniteRidge），SMU `4.98.27.0`，PCI `0:0:0` SMN `0xC4/0xC8`，`CMD=0x3B10524 / RSP=0x3B10570 / ARGS=0x3B10A40` |
 
-因此本项目的定位是：**不提供功耗墙/频率上限功能**，只用风扇与 EPP 做温度管理。
+**9955HX 单核 `CPPC MaxPerf` 实测标定表**（`PSTATE_0 FID=500 → 2500 MHz`，`CAP1`: `lowest=37, low_nl=45, nominal=76, highest=226`）：
+
+| `MaxPerf` | 37 | 45 | 60 | 76 | 95 | 115 | 135 | 155 | 175–226 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **实测单核 MHz** | 608 | 1286 | 1716 | 2187 | 2723 | 3299 | 3867 | 4436 | 4710–4711 |
+| **单核整包 W / 温度** | 21.9W / 83°C | 22.3W / 80°C | 22.5W / 78°C | 23.0W / 76°C | 25.1W / 76°C | 27.9W / 74°C | 32.2W / 74°C | 39.7W / 83°C | ~43.5W / 88°C |
+
+*(注：以上数据为 Windows 管理员环境经 PawnIO 实测，停用 `HPOmenCap` 验证；macOS 端请在 `bash zfan/build.sh` 编译并重启加载 `ECFanPMIO.kext 0.2` 后用 `sysctl kern.cppc kern.ecpl kern.cpupower` 复核。)*
 
 ---
 
-本文记录 **v1 发布之后**新遇到的问题与处理方式。风扇控制由配套的 **Zfan** 提供（已支持），见 [zfan/README.md](zfan/README.md)。
+本文记录 **v1 发布之后**新遇到的问题与处理方式。风扇 / 频率 / 功耗墙控制由配套的 **Zfan** 提供，见 [zfan/README.md](zfan/README.md)。
 
 ---
 
@@ -98,12 +107,12 @@ GPU 温度可从 EC `0xB7` 读取（这是传感器，不属于风扇控制）�
 
 ---
 
-## 5. 功耗墙在 BIOS WMI，不在 EC
+## 5. 功耗墙底层逆向：`GM29` 先写 EC `0x37/0x38`，再发 SMI（2026-12-09 修正）
 
 参考 Windows 侧开源实现（[OmenSuperHub](https://github.com/breadeding/OmenSuperHub)、[OmenXHub](https://github.com/MasonDye/OmenXHub)）：
 
 ```csharp
-// PL1 + PL2
+// OSPT (byte[0]) + OSPL (byte[1])
 SendOmenBiosWmi(0x29, new byte[] { value, value, 0xFF, 0xFF }, 0);
 // PL4
 SendOmenBiosWmi(0x29, new byte[] { 0xFF, 0xFF, value, 0xFF }, 0);
@@ -111,11 +120,16 @@ SendOmenBiosWmi(0x29, new byte[] { 0xFF, 0xFF, value, 0xFF }, 0);
 SendOmenBiosWmi(0x29, new byte[] { 0xFF, 0xFF, 0xFF, value }, 0);
 ```
 
-底层是 `hpqBIntM` WMI 类，命令 `0x20008`，commandType `0x29`。
+反编译 8F06（BIOS `F.04`）DSDT 后，`\_SB.WMID.WMAA` → `HWMC` → **`GM29`** 的真实逻辑为：
 
-**macOS 上没有 WMI 栈**。实测在 kext 里求值 ACPI WMI 方法（`\_SB.WMID.WMAA`）会**直接死锁**。
+1. `byte[0] != 0xFF` → 直接写 **EC `0x38`（`OSPT`）**
+2. `byte[1] != 0xFF` → 直接写 **EC `0x37`（`OSPL`）**（旁 `0x39` 为 `OFPT`；`H2RA` MMIO 镜像为 `0xFE700000 + 0x337/0x338/0x339`）
+3. `byte[3] < 0xFF` → 写 `NPCF.DATP`、CMOS `0x2A`，并发 `Notify(NPCF, 0xC0)`
+4. 调用 `WSMI(0x00020008, 0x29, 0x04, 0, 0)`：填充 `EXBU`（ACPI NVS 共享内存），写 IO **`0xB2 = 0xE4`** 并轮询 `AREF != 0x55AA55AA`（最多 50 × `Sleep(5)`）
 
-**结论**：不要从内核里调用 ACPI，功耗墙在 macOS 下无法通过官方途径设置。
+**死锁原因**：`EXBU` 与 `ERAM` 均声明了 `Lock` 标志（隐式抢 `_GL`），且 `WMAA`（`Serialized`）嵌套 `Acquire(MUTZ, 0xFFFF)` 与 `Acquire(MUTS, 0xFFFF)`，外加 `Sleep(5)` 循环。
+
+**实测结论**：**无需调用 `WMAA`，也无需发 SMI**——停用 `HPOmenCap` 后直接写 EC `0x37/0x38` 即可由 EC 固件生效（`0x38 OSPT` 负责立即硬锁；`25W` 稳锁 `25.0 ± 0.1W`，`35W` 收敛到 `35.66W`，`45W` 允许短时冲高至 ~80W）。现已集成进 `ECFanPMIO.cpp` 0.2 的 `kern.ecpl` / `kern.ecpl_set`。
 
 ---
 
@@ -178,16 +192,16 @@ RWEverything 的内核驱动未签名，在开启 HVCI / 驱动签名强制的 W
 
 ---
 
-## 10. 结论汇总
+## 10. 结论汇总（2026-12-09 更新）
 
 | 需求 | 结论 |
 |---|---|
-| 读 CPU 频率 | 仅 APG 或自建 APERF/MPERF 只读 |
-| 读 CPU 功耗 | RAPL 只读可行 |
+| 读 CPU 频率 | APG 或 `kern.cpufreq`（APERF/MPERF） |
+| 读 CPU 功耗 | `kern.cpupower`（RAPL） |
 | 读 GPU 功耗/频率 | 驱动不暴露，不可行 |
-| 设功耗墙 | BIOS WMI，macOS 无解 |
-| 精确限频 | SMU 控制，改 MSR 无效且危险 |
-| 硬性限频 | 暂无可靠方案（CPB 实测无效） |
+| **设功耗墙** | **✅ 纯写 EC `0x37/0x38`（`kern.ecpl_set`，无需 WMI/SMI，见第 0 / 5 节）** |
+| **精确限频** | **✅ 全核写 `MSR_AMD_CPPC_REQ` (`0xC00102B3`) `MaxPerf`（`kern.cppc_set`，SMU 自动配压，见第 0 节）** |
+| 改 P-State 表 / 关 CPB | ❌ 无效或易死机，勿用 |
 
 ---
 
@@ -303,11 +317,9 @@ sudo installer -pkg CLTools_Executables_Universal.pkg -target /
 | EPP = 128（平衡） | **4777 MHz** |
 | CPB off | **5144 MHz** |
 
-结论：
+原结论：
 
-- EPP 只影响 boost 偏好，不能封顶
-- `CPB off` 在这颗 Zen 5 上**没有封顶效果**（SMU 接管频率）
-- 想真正限制频率/功耗，只能走 **SMU mailbox**（RyzenAdj 的 STAPM/PPT 一类命令）
-  或 BIOS/Windows WMI 的 PL 设置；macOS 内核直接写 MSR 风险高且未验证
+- EPP 只影响 boost 偏好（`MSR 0xC00102B3 bits[31:24]`），`MaxPerf` 仍停留在 `226`，因此不能封顶
+- `CPB off`（`MSR 0xC0010015 bit25`）在这颗 Zen 5 上没有封顶效果
 
-因此本项目当前**不提供**频率上限功能，只提供 EPP 偏好与风扇控制。
+> **2026-12-09 补充更新**：改写 **`MSR_AMD_CPPC_REQ`（`0xC00102B3`）的 `bits[7:0] (MaxPerf)`** 可精确硬封顶单/多核频率（SMU 自动安全配压，无需改 P-State 表），且纯写 **EC `0x37/0x38`** 可硬锁功耗墙。已集成到 **Zfan 2.4.0**，详见 [第 0 节](#0-cpu-功耗与频率限制已突破2026-12-09-更新)。
