@@ -191,6 +191,62 @@ func setFan(_ v: String) -> Bool {
     }
 }
 
+func readSysctlString(_ name: String) -> String? {
+    var size = 0
+    guard sysctlbyname(name, nil, &size, nil, 0) == 0, size > 0 else { return nil }
+    var buf = [CChar](repeating: 0, count: size + 1)
+    guard sysctlbyname(name, &buf, &size, nil, 0) == 0 else { return nil }
+    return String(cString: buf)
+}
+
+func writeSysctlString(_ name: String, _ value: String) -> Bool {
+    return value.withCString { p in
+        sysctlbyname(name, nil, nil, UnsafeMutableRawPointer(mutating: p), strlen(p)) == 0
+    }
+}
+
+func hasCPPCControl() -> Bool {
+    guard let s = readSysctlString("kern.cppc") else { return false }
+    return !s.hasPrefix("unsupported")
+}
+
+func hasECPowerControl() -> Bool {
+    return readSysctlString("kern.ecpl") != nil
+}
+
+func setCPPC(_ arg: String) -> Bool { writeSysctlString("kern.cppc_set", arg) }
+func setECPowerLimit(_ arg: String) -> Bool { writeSysctlString("kern.ecpl_set", arg) }
+
+let kCPPCOptions: [(title: String, maxPerf: Int)] = [
+    ("不修改（保持当前）", 0),
+    ("最低极限 · 37（≈ 608 MHz）", 37),
+    ("超低功耗 · 45（≈ 1.29 GHz）", 45),
+    ("超长续航 · 60（≈ 1.72 GHz）", 60),
+    ("静音办公 · 76（≈ 2.19 GHz）", 76),
+    ("甜点办公 · 95（≈ 2.72 GHz）", 95),
+    ("日常推荐 · 115（≈ 3.30 GHz）", 115),
+    ("均衡甜点 · 135（≈ 3.87 GHz）", 135),
+    ("高频 · 155（≈ 4.44 GHz）", 155),
+    ("满血不限 · 226", 226),
+]
+
+let kECPLOptions: [(title: String, value: String)] = [
+    ("不修改（保持当前）", "keep"),
+    ("25 W（硬锁静音 / 续航）", "25"),
+    ("30 W", "30"),
+    ("35 W（日常推荐）", "35"),
+    ("40 W", "40"),
+    ("45 W（均衡编译）", "45"),
+    ("55 W（原厂平衡默认）", "55"),
+    ("65 W", "65"),
+    ("不限（0xFE）", "unlimited"),
+]
+
+func eppValueForPreset(_ p: Int) -> Int {
+    let vals = [0, 0, 64, 128, 192, 255]
+    return vals[min(max(p, 0), 5)]
+}
+
 // MARK: - 主题
 
 struct Theme {
@@ -458,9 +514,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, CurveDelegate {
     var cpuHist: [Double] = [], fanHist: [Double] = [], gpuHist: [Double] = []
 
     var eppPopup: NSPopUpButton!
+    var cppcPopup: NSPopUpButton!
+    var ecplPopup: NSPopUpButton!
     var cpbToggle: NSButton!
     var batteryToggle: NSButton!
     var perfState: NSTextField!
+    var batteryEcoActive = false
 
     var curveView: CurveView!
     var curveToggle: NSButton!
@@ -480,7 +539,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, CurveDelegate {
         NSSetUncaughtExceptionHandler { ex in
             debugLog("CRASH: \(ex.name.rawValue) \(ex.reason ?? "")")
         }
-        appearanceMode = UserDefaults.standard.string(forKey: "appearanceMode") ?? "system"
         appearanceMode = UserDefaults.standard.string(forKey: "appearanceMode") ?? "system"
 
         let rect = NSRect(x: 0, y: 0, width: 980, height: 620)
@@ -550,6 +608,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, CurveDelegate {
         let d = UserDefaults.standard
         let p = d.object(forKey: "eppPreset") as? Int ?? 0
         eppPopup.selectItem(at: min(max(p, 0), 5))
+        let savedMax = d.integer(forKey: "cppcMax")
+        let cppcIdx = kCPPCOptions.firstIndex(where: { $0.maxPerf == savedMax }) ?? 0
+        cppcPopup.selectItem(at: cppcIdx)
+        let savedPl = d.string(forKey: "ecPowerLimit") ?? "keep"
+        let ecplIdx = kECPLOptions.firstIndex(where: { $0.value == savedPl }) ?? 0
+        ecplPopup.selectItem(at: ecplIdx)
         cpbToggle.state = d.bool(forKey: "cpbOff") ? .on : .off
         batteryToggle.state = d.bool(forKey: "batteryAuto") ? .on : .off
         curveToggle.state = d.bool(forKey: "curveOn") ? .on : .off
@@ -560,7 +624,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, CurveDelegate {
         if let fp = d.string(forKey: "fanPreset") {
             for (id, b) in presetButtons { b.bezelColor = (id == fp) ? .controlAccentColor : nil }
         }
-        debugLog("settings loaded: epp=\(p) cpb=\(cpbToggle.state == .on) battery=\(batteryToggle.state == .on) curve=\(curveToggle.state == .on)")
+        debugLog("settings loaded: epp=\(p) cppcMax=\(savedMax) ecpl=\(savedPl) cpb=\(cpbToggle.state == .on) battery=\(batteryToggle.state == .on) curve=\(curveToggle.state == .on)")
     }
 
     func writeBootState() {
@@ -569,6 +633,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, CurveDelegate {
             "fanPreset": d.string(forKey: "fanPreset") ?? "auto",
             "curveOn": d.bool(forKey: "curveOn"),
             "eppPreset": d.integer(forKey: "eppPreset"),
+            "cppcMax": d.integer(forKey: "cppcMax"),
+            "ecPowerLimit": d.string(forKey: "ecPowerLimit") ?? "keep",
             "cpbOff": d.bool(forKey: "cpbOff"),
             "batteryAuto": d.bool(forKey: "batteryAuto"),
             "updated": Date().timeIntervalSince1970
@@ -579,9 +645,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, CurveDelegate {
         (dict as NSDictionary).write(toFile: "/Users/Shared/zfan-state.plist", atomically: true)
     }
 
-    func applySavedState() {
-        _ = applyEPPPreset(eppPopup.indexOfSelectedItem)
+    func applyPerformanceSettings() {
+        let eppIdx = eppPopup.indexOfSelectedItem
+        let maxPerf = kCPPCOptions[min(max(cppcPopup.indexOfSelectedItem, 0), kCPPCOptions.count - 1)].maxPerf
+        let plVal = kECPLOptions[min(max(ecplPopup.indexOfSelectedItem, 0), kECPLOptions.count - 1)].value
+        if hasCPPCControl(), maxPerf > 0 {
+            _ = setCPPC("37:\(maxPerf):\(eppValueForPreset(eppIdx))")
+        } else {
+            _ = applyEPPPreset(eppIdx)
+            if hasCPPCControl(), eppIdx > 0 {
+                _ = setCPPC("epp=\(eppValueForPreset(eppIdx))")
+            }
+        }
+        if hasECPowerControl(), plVal != "keep" {
+            _ = setECPowerLimit(plVal)
+        }
         _ = setCPBDisabled(cpbToggle.state == .on)
+    }
+
+    func applySavedState() {
+        batteryEcoActive = false
+        applyPerformanceSettings()
         if curveToggle.state == .on {
             tick()
         } else if let p = UserDefaults.standard.string(forKey: "fanPreset"), p != "auto" {
@@ -710,20 +794,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate, CurveDelegate {
 
     func buildPerformance() {
         let v = NSView(frame: content.bounds); v.autoresizingMask = [.width, .height]; v.identifier = NSUserInterfaceItemIdentifier("p1")
+
+        let l0 = NSTextField(labelWithString: "一键功耗 / 频率预设（9955HX + 8F06 实测）")
+        l0.font = .systemFont(ofSize: 14, weight: .medium)
+        l0.frame = NSRect(x: 30, y: 525, width: 420, height: 20); v.addSubview(l0)
+
+        let profiles: [(String, Int)] = [
+            ("续航 25W · 2.2G", 0),
+            ("办公 35W · 3.3G ★", 1),
+            ("均衡 45W · 3.9G", 2),
+            ("满血 55W · 不限", 3),
+        ]
+        var px: CGFloat = 30
+        for (title, tag) in profiles {
+            let b = NSButton(title: title, target: self, action: #selector(powerProfileClicked(_:)))
+            b.tag = tag
+            b.bezelStyle = .rounded
+            b.frame = NSRect(x: px, y: 486, width: 150, height: 30)
+            v.addSubview(b)
+            px += 160
+        }
+
+        let lCppc = NSTextField(labelWithString: "CPU 频率上限（CPPC MaxPerf，MSR 0xC00102B3）")
+        lCppc.font = .systemFont(ofSize: 14, weight: .medium)
+        lCppc.frame = NSRect(x: 30, y: 440, width: 420, height: 20); v.addSubview(lCppc)
+        cppcPopup = NSPopUpButton(frame: NSRect(x: 30, y: 404, width: 310, height: 28))
+        cppcPopup.addItems(withTitles: kCPPCOptions.map { $0.title })
+        cppcPopup.target = self; cppcPopup.action = #selector(cppcChanged)
+        v.addSubview(cppcPopup)
+
+        let lPl = NSTextField(labelWithString: "CPU 功耗墙（纯写 EC 0x37 OSPL / 0x38 OSPT）")
+        lPl.font = .systemFont(ofSize: 14, weight: .medium)
+        lPl.frame = NSRect(x: 30, y: 360, width: 420, height: 20); v.addSubview(lPl)
+        ecplPopup = NSPopUpButton(frame: NSRect(x: 30, y: 324, width: 310, height: 28))
+        ecplPopup.addItems(withTitles: kECPLOptions.map { $0.title })
+        ecplPopup.target = self; ecplPopup.action = #selector(ecplChanged)
+        v.addSubview(ecplPopup)
+
         let l1 = NSTextField(labelWithString: "CPU 加速偏好（EPP）")
         l1.font = .systemFont(ofSize: 14, weight: .medium)
-        l1.frame = NSRect(x: 30, y: 500, width: 260, height: 20); v.addSubview(l1)
-        eppPopup = NSPopUpButton(frame: NSRect(x: 30, y: 460, width: 220, height: 28))
+        l1.frame = NSRect(x: 30, y: 280, width: 260, height: 20); v.addSubview(l1)
+        eppPopup = NSPopUpButton(frame: NSRect(x: 30, y: 244, width: 220, height: 28))
         eppPopup.addItems(withTitles: ["关闭（不限制）", "性能（0）", "偏性能（64）", "平衡（128）", "偏省电（192）", "省电（255）"])
         eppPopup.target = self; eppPopup.action = #selector(eppChanged)
         v.addSubview(eppPopup)
-        cpbToggle = NSButton(checkboxWithTitle: "关闭 CPU 加速（CPB，上限≈基频）", target: self, action: #selector(cpbChanged))
-        cpbToggle.frame = NSRect(x: 30, y: 415, width: 360, height: 22); v.addSubview(cpbToggle)
-        batteryToggle = NSButton(checkboxWithTitle: "电池时自动省电（EPP 255 + 关 CPB）", target: self, action: #selector(batteryChanged))
-        batteryToggle.frame = NSRect(x: 30, y: 385, width: 380, height: 22); v.addSubview(batteryToggle)
-        perfState = NSTextField(labelWithString: "")
-        perfState.font = .systemFont(ofSize: 12)
-        perfState.frame = NSRect(x: 30, y: 345, width: 500, height: 20); v.addSubview(perfState)
+
+        cpbToggle = NSButton(checkboxWithTitle: "关闭 CPU 加速（CPB，9955HX 建议改用上方 CPPC 上限）", target: self, action: #selector(cpbChanged))
+        cpbToggle.frame = NSRect(x: 30, y: 202, width: 460, height: 22); v.addSubview(cpbToggle)
+        batteryToggle = NSButton(checkboxWithTitle: "电池时自动省电（25W + CPPC 76 / EPP 255，插电自动恢复）", target: self, action: #selector(batteryChanged))
+        batteryToggle.frame = NSRect(x: 30, y: 172, width: 480, height: 22); v.addSubview(batteryToggle)
+
+        perfState = NSTextField(wrappingLabelWithString: "")
+        perfState.font = .monospacedSystemFont(ofSize: 11.5, weight: .regular)
+        perfState.frame = NSRect(x: 30, y: 102, width: 700, height: 56); v.addSubview(perfState)
+
+        let hint = NSTextField(labelWithString: "提示：CPPC 与 EC 功耗墙需加载 ECFanPMIO.kext 0.2（bash zfan/build.sh 编译）；旧版 kext 仅支持 EPP。")
+        hint.font = .systemFont(ofSize: 11)
+        hint.textColor = .secondaryLabelColor
+        hint.frame = NSRect(x: 30, y: 74, width: 700, height: 18); v.addSubview(hint)
         content.addSubview(v)
     }
 
@@ -800,7 +928,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, CurveDelegate {
         envLabel.maximumNumberOfLines = 7
         v.addSubview(envLabel)
 
-        let author = NSTextField(labelWithString: "作者：xiaoyizpast · MIT License · Zfan 2.0.0")
+        let author = NSTextField(labelWithString: "作者：xiaoyizpast · MIT License · Zfan 2.4.0")
         author.font = .systemFont(ofSize: 11)
         author.frame = NSRect(x: 30, y: 30, width: 500, height: 18); v.addSubview(author)
         content.addSubview(v)
@@ -853,11 +981,63 @@ final class AppDelegate: NSObject, NSApplicationDelegate, CurveDelegate {
         return 50
     }
 
-    @objc func eppChanged() {
-        _ = applyEPPPreset(eppPopup.indexOfSelectedItem)
-        UserDefaults.standard.set(eppPopup.indexOfSelectedItem, forKey: "eppPreset")
+    @objc func powerProfileClicked(_ sender: NSButton) {
+        // (cppcMax, ecplValue, eppPresetIdx)
+        let table: [(Int, String, Int)] = [
+            (76,  "25", 5), // eco: 25W + ~2.19 GHz + EPP 255
+            (115, "35", 4), // office: 35W + ~3.30 GHz + EPP 192
+            (135, "45", 3), // balanced: 45W + ~3.87 GHz + EPP 128
+            (226, "55", 1), // full: 55W + max + EPP 0
+        ]
+        let idx = min(max(sender.tag, 0), table.count - 1)
+        let (maxPerf, plVal, eppIdx) = table[idx]
+        if let ci = kCPPCOptions.firstIndex(where: { $0.maxPerf == maxPerf }) { cppcPopup.selectItem(at: ci) }
+        if let pi = kECPLOptions.firstIndex(where: { $0.value == plVal }) { ecplPopup.selectItem(at: pi) }
+        eppPopup.selectItem(at: eppIdx)
+        let d = UserDefaults.standard
+        d.set(maxPerf, forKey: "cppcMax")
+        d.set(plVal, forKey: "ecPowerLimit")
+        d.set(eppIdx, forKey: "eppPreset")
+        batteryEcoActive = false
+        applyPerformanceSettings()
         writeBootState()
-        debugLog("epp preset \(eppPopup.indexOfSelectedItem)")
+        debugLog("profile tag=\(idx) cppcMax=\(maxPerf) ecpl=\(plVal) epp=\(eppIdx)")
+        tick()
+    }
+    @objc func cppcChanged() {
+        let maxPerf = kCPPCOptions[min(max(cppcPopup.indexOfSelectedItem, 0), kCPPCOptions.count - 1)].maxPerf
+        UserDefaults.standard.set(maxPerf, forKey: "cppcMax")
+        if hasCPPCControl(), maxPerf > 0 {
+            let ev = eppValueForPreset(eppPopup.indexOfSelectedItem)
+            _ = setCPPC("37:\(maxPerf):\(ev)")
+        }
+        writeBootState()
+        debugLog("cppc max=\(maxPerf)")
+        tick()
+    }
+    @objc func ecplChanged() {
+        let val = kECPLOptions[min(max(ecplPopup.indexOfSelectedItem, 0), kECPLOptions.count - 1)].value
+        UserDefaults.standard.set(val, forKey: "ecPowerLimit")
+        if hasECPowerControl(), val != "keep" {
+            _ = setECPowerLimit(val)
+        }
+        writeBootState()
+        debugLog("ecpl=\(val)")
+        tick()
+    }
+    @objc func eppChanged() {
+        let idx = eppPopup.indexOfSelectedItem
+        UserDefaults.standard.set(idx, forKey: "eppPreset")
+        let maxPerf = kCPPCOptions[min(max(cppcPopup.indexOfSelectedItem, 0), kCPPCOptions.count - 1)].maxPerf
+        if hasCPPCControl(), maxPerf > 0 {
+            _ = setCPPC("37:\(maxPerf):\(eppValueForPreset(idx))")
+        } else {
+            _ = applyEPPPreset(idx)
+            if hasCPPCControl(), idx > 0 { _ = setCPPC("epp=\(eppValueForPreset(idx))") }
+        }
+        writeBootState()
+        debugLog("epp preset \(idx)")
+        tick()
     }
     @objc func cpbChanged() {
         _ = setCPBDisabled(cpbToggle.state == .on)
@@ -867,6 +1047,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, CurveDelegate {
     }
     @objc func batteryChanged() {
         UserDefaults.standard.set(batteryToggle.state == .on, forKey: "batteryAuto")
+        if batteryToggle.state == .off && batteryEcoActive {
+            batteryEcoActive = false
+            applyPerformanceSettings()
+        }
         writeBootState()
     }
 
@@ -883,7 +1067,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, CurveDelegate {
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>Label</key><string>com.local.fancontrol</string>
-<key>ProgramArguments</key><array><string>/Applications/Fan Control.app/Contents/MacOS/FanControl</string></array>
+<key>ProgramArguments</key><array><string>/Applications/Zfan.app/Contents/MacOS/FanControl</string></array>
 <key>RunAtLoad</key><true/>
 <key>LimitLoadToSessionType</key><string>Aqua</string>
 </dict></plist>
@@ -918,8 +1102,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, CurveDelegate {
     @objc func envCheck() {
         var lines: [String] = []
         lines.append(sysctlbyname("kern.ecfan", nil, nil, nil, 0) == 0 ? "✅ EC kext 已加载" : "❌ EC kext 未加载")
-        lines.append(eppConnection() != 0 ? "✅ AMD 电源管理接口可用" : "❌ AMD 电源管理接口不可用")
-        lines.append(FileManager.default.fileExists(atPath: "/Applications/Fan Control.app") ? "✅ App 已安装" : "❌ App 未在 /Applications")
+        lines.append(hasCPPCControl() ? "✅ CPPC 限频接口可用 (kern.cppc)" : "⚠️ CPPC 不可用（需 ECFanPMIO 0.2）")
+        lines.append(hasECPowerControl() ? "✅ EC 功耗墙接口可用 (kern.ecpl)" : "⚠️ EC 功耗墙不可用（需 ECFanPMIO 0.2）")
+        lines.append(eppConnection() != 0 ? "✅ AMD 电源管理接口可用" : "⚠️ AMD 电源管理接口不可用（可改用 CPPC）")
+        let appInstalled = FileManager.default.fileExists(atPath: "/Applications/Zfan.app") ||
+                           FileManager.default.fileExists(atPath: "/Applications/Fan Control.app")
+        lines.append(appInstalled ? "✅ App 已安装" : "❌ App 未在 /Applications")
         lines.append(FileManager.default.fileExists(atPath: NSHomeDirectory() + "/Library/LaunchAgents/com.local.fancontrol.plist") ? "✅ 自启已配置" : "⚠️ 自启未配置")
         envLabel.stringValue = lines.joined(separator: "\n")
         debugLog("env check: \(lines.joined(separator: " | "))")
@@ -931,11 +1119,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, CurveDelegate {
         try? FileManager.default.createDirectory(atPath: logDir, withIntermediateDirectories: true)
         var report = "Fan Control diagnostics\n"
         report += "date: \(Date())\n"
-        report += "version: 1.7.0\n"
+        report += "version: 2.4.0\n"
         report += "theme: \(UserDefaults.standard.string(forKey: "theme") ?? "dark")\n"
         report += "debug: \(UserDefaults.standard.bool(forKey: "debugMode"))\n"
         report += "snapshot: fan1=\(snapshot.fan1) fan2=\(snapshot.fan2) cpu=\(snapshot.cpu) gpu=\(snapshot.gpu) mem=\(snapshot.memUsedGB)/\(snapshot.memTotalGB) vram=\(snapshot.vramUsedMB) load=\(snapshot.load1) ac=\(snapshot.onAC)\n"
         report += "\n--- kern.ecfan ---\n" + shell("/usr/sbin/sysctl", ["kern.ecfan"]) + "\n"
+        report += "--- kern.cppc ---\n" + shell("/usr/sbin/sysctl", ["kern.cppc"]) + "\n"
+        report += "--- kern.ecpl ---\n" + shell("/usr/sbin/sysctl", ["kern.ecpl"]) + "\n"
         report += "--- machdep ---\n" + shell("/usr/sbin/sysctl", ["-n", "machdep.cpu.brand_string"]) + "\n"
         report += "--- ec dump 0 ---\n" + shell("/usr/sbin/sysctl", ["-n", "kern.ecdump0"]) + "\n"
         report += "--- ec dump 1 ---\n" + shell("/usr/sbin/sysctl", ["-n", "kern.ecdump1"]) + "\n"
@@ -982,8 +1172,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, CurveDelegate {
         chartGPU.series = gpuHist; chartGPU.needsDisplay = true
         chartFan.series = fanHist; chartFan.needsDisplay = true
 
-        let (en, val) = eppStatus()
-        perfState.stringValue = "EPP：" + (en == 1 ? "启用（值 \(val)）" : "关闭")
+        if currentPage == 1 || perfState.stringValue.isEmpty {
+            let (en, val) = eppStatus()
+            let cppcStr = readSysctlString("kern.cppc") ?? "未加载（需 0.2 kext）"
+            let ecplStr = readSysctlString("kern.ecpl") ?? "未加载（需 0.2 kext）"
+            perfState.stringValue = "EPP ：" + (en == 1 ? "启用（值 \(val)）" : "关闭 / 由 CPPC 接管")
+                + "\nCPPC：\(cppcStr)"
+                + "\nECPL：\(ecplStr)"
+        }
         fanState.stringValue = "当前：\(s.fan1) / \(s.fan2) RPM，CPU \(s.cpu)°C"
 
         if UserDefaults.standard.bool(forKey: "debugMode"), Int(Date().timeIntervalSince1970) % 10 == 0 {
@@ -997,8 +1193,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, CurveDelegate {
         }
         updateStatusBar(s)
 
-        if batteryToggle.state == .on, !s.onAC {
-            _ = applyEPPPreset(5); _ = setCPBDisabled(true)
+        if batteryToggle.state == .on {
+            if !s.onAC && !batteryEcoActive {
+                batteryEcoActive = true
+                if hasCPPCControl() { _ = setCPPC("37:76:255") } else { _ = applyEPPPreset(5) }
+                if hasECPowerControl() { _ = setECPowerLimit("25") }
+                _ = setCPBDisabled(true)
+                debugLog("battery auto: eco applied (25W + CPPC 37:76:255)")
+            } else if s.onAC && batteryEcoActive {
+                batteryEcoActive = false
+                applyPerformanceSettings()
+                debugLog("AC restored: saved performance settings re-applied")
+            }
         }
     }
 
