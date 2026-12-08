@@ -15,7 +15,7 @@
 
 > 📌 **v1 之后的新踩坑与文件获取方式：[PITFALLS-2.md](PITFALLS-2.md)**（不含风扇控制）
 >
-> ⛔ **CPU 功耗墙与频率上限在 macOS 下不可调整**：[说明](PITFALLS-2.md#0-cpu-功耗与频率限制不可调整)
+> ✅ **CPU 功耗墙（EC `0x37/0x38`）与频率上限（CPPC `MSR 0xC00102B3`）已突破并写入 Zfan 2.4.0 源码**（需在 macOS 下 `bash zfan/build.sh` 编译）：[实测数据与说明](PITFALLS-2.md#0-cpu-功耗与频率限制已突破2026-12-09-更新)
 
 
 
@@ -33,17 +33,19 @@ sudo bash audio/install.sh
 
 详见 [audio/README.md](audio/README.md)。DTS GPEQ 为私有编码，曲线为近似值。
 
-## Zfan：风扇控制（已支持）
+## Zfan：风扇 / 频率 / 功耗墙控制（2.4.0 源码已支持）
 
-本仓库配套 **Zfan** —— macOS 下的风扇手动控制 App，通过 EC 直接控制两个风扇：
+本仓库配套 **Zfan** —— macOS 下的风扇、CPU 频率上限与功耗墙控制 App：
 
-- 预设：安静 45% / 平衡 65% / 狂暴 100% / 自动
-- 手动温度曲线、EPP 五档、关闭 CPB、电池自动省电
-- 菜单栏常驻、总览折线图、设置自动保存
+- 风扇预设（安静 45% / 平衡 65% / 狂暴 100% / 自动）与 4 点手动温度曲线
+- **CPU 频率上限（CPPC `MSR 0xC00102B3`）**：线性区 `Freq ≈ MaxPerf × 28.65 MHz`，SMU 自动安全配压
+- **CPU 功耗墙（纯写 EC `0x37 OSPL / 0x38 OSPT`）**：无需 WMI/SMI，`15–85W` 安全钳位
+- 一键预设（`fan profile eco/office/balanced/full`）、EPP 五档、电池自动省电（25W + CPPC 76）、菜单栏常驻
 
-一键补全运行环境：
+编译并一键补全运行环境（macOS）：
 
 ```bash
+bash zfan/build.sh
 sudo bash zfan/setup.sh
 ```
 
@@ -53,7 +55,7 @@ sudo bash zfan/setup.sh
 
 > 💬 **QQ 交流群：1109117425**（问题反馈、EFI 交流）
 
-> 🤝 **CPU 频率限制需要开发者协作**：Zfan 只做了读取与 EPP 调节，真正的频率上限需要 SMU mailbox 或 HP WMI 的实现经验。欢迎 @[watchthelight](https://github.com/watchthelight)（MT7925 驱动、MSR 调试经验）、@[MasonDye](https://github.com/MasonDye)（OmenXHub）、@[breadeding](https://github.com/breadeding)（OmenSuperHub）、@[JamesCJ60](https://github.com/JamesCJ60)（UXTU / SMU）、@[FlyGoat](https://github.com/FlyGoat)（RyzenAdj）一起补全。相关结论见 [PITFALLS-2.md](PITFALLS-2.md#0-cpu-功耗与频率限制不可调整)。 —— 内容来源说明、NVIDIA 驱动硬件风险警告与责任限制。
+> 🤝 **CPU 频率/功耗控制已打通（CPPC + 纯 EC `0x37/0x38`）**：此前已确认绕过 `WMAA` 死锁；若需进一步扩展 SMU Mailbox（已测 `GraniteRidge` SMU `4.98.27.0`）或 AMD AOD WMI 负压（CO），欢迎交流协作。详见 [PITFALLS-2.md](PITFALLS-2.md#0-cpu-功耗与频率限制已突破2026-12-09-更新)。
 
 ## 一、当前实现情况
 
