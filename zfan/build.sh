@@ -39,7 +39,10 @@ CFLAGS=(
 
 "$CXX" "${CFLAGS[@]}" -c "$KDIR/ECFanPMIO.cpp" -o "$KDIR/build/ECFanPMIO.o"
 
-LIBS=(-lkmod)
+LIBS=()
+if [ -f "$SDK/usr/lib/libkmod.a" ]; then
+  LIBS+=(-lkmod)
+fi
 if [ -f "$SDK/usr/lib/libcc_kext.a" ]; then
   LIBS+=(-lcc_kext)
 fi
@@ -64,7 +67,7 @@ APP="$HERE/Zfan.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
-"$SWIFTC" -O -target x86_64-apple-macosx12.0 \
+"$SWIFTC" -O -sdk "$SDK" -target x86_64-apple-macosx12.0 \
   "$HERE/src/main.swift" \
   -framework Cocoa -framework IOKit \
   -o "$APP/Contents/MacOS/FanControl"

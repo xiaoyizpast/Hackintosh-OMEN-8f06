@@ -3,9 +3,9 @@
 一份在 **HP HyperX OMEN PRO 16 (8F06)**（子系统 ID `103c:8f06`）上跑通 macOS 26 的 OpenCore 配置、
 踩坑记录与驱动清单。**不是通用 EFI**，其他机型请勿直接套用。
 
-- 系统：macOS 26.0 Tahoe（25A354）实测通过
+- 系统：macOS **26.7.3 Tahoe（25G342）** 实测通过（早期版本验证过 26.0 / 26.7.2）
 - 引导：OpenCore 1.0.9
-- 显卡：NullMoth 第三方驱动 2.8.1（**不在本仓库**）
+- 显卡：NullMoth 第三方驱动 **3.4.1**（**不在本仓库**）
 
 [English](README.en.md) · 简体中文
 
@@ -15,7 +15,19 @@
 
 > 📌 **v1 之后的新踩坑与文件获取方式：[PITFALLS-2.md](PITFALLS-2.md)**（不含风扇控制）
 >
-> ✅ **CPU 功耗墙（EC `0x37/0x38`）与频率上限（CPPC `MSR 0xC00102B3`）已突破并写入 Zfan 2.4.0 源码**（需在 macOS 下 `bash zfan/build.sh` 编译）：[实测数据与说明](PITFALLS-2.md#0-cpu-功耗与频率限制已突破2026-12-09-更新)
+> ✅ **内置麦克风已解决（2026-12-09 更新）**：整合 [@Game-5040](https://github.com/Game-5040) 开源的 [**acp6x-pdm-macos**](https://github.com/Game-5040/acp6x-pdm-macos)（MIT 许可），支持 AMD ACP6x PDM 内置双麦阵列与 Siri，详见 [`mic/README.md`](mic/README.md)（感谢 [#1](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06/issues/1)）。
+>
+> ✅ **CPU 功耗墙（EC `0x37/0x38`）与频率上限（CPPC `MSR 0xC00102B3`）已在 macOS 26.7.3 实机验证通过**（`ECFanPMIO.kext 0.2` 已预编译入库）：[实测数据与说明](PITFALLS-2.md#0-cpu-功耗与频率限制已突破2026-12-09-更新)
+
+## 内置麦克风（AMD ACP6x PDM 阵列）
+
+本机内置麦克风挂载在 AMD Audio CoProcessor（`pci1022,15e2`，rev `0x62`）下，并非 Realtek ALC245。本仓库已整合 [**Game-5040 / acp6x-pdm-macos**](https://github.com/Game-5040/acp6x-pdm-macos)（MIT 许可，`ACPCapture.kext` + `ACPMicPlugin.driver`），支持语音备忘录、浏览器/会议软件与 Siri：
+
+```bash
+sudo bash mic/install.sh
+```
+
+详见 [mic/README.md](mic/README.md)（版权归原作者 **Game-5040** 所有，许可见 [`mic/LICENSE-acp6x-pdm-macos.txt`](mic/LICENSE-acp6x-pdm-macos.txt)）。
 
 
 
@@ -62,24 +74,24 @@ sudo bash zfan/setup.sh
 | 功能 | 状态 | 说明 |
 |---|---|---|
 | 引导 / 开机 | ✅ | 正常进桌面 |
-| 显卡 Metal | ✅ | NullMoth 2.8.1，Metal **4** |
-| 内屏 2560×1600@240 | ✅ | 正常 |
-| 外接屏 1080p@300 | ✅ | 扩展模式，可设为主屏 |
-| Wi-Fi MT7925 | ✅ | 26.7.2 原生前端（MtkWlanNative 0.4.15）；26.0 用 `mtkwifi` 或 WiFi Menu |
+| 显卡 Metal | ✅ | NullMoth 3.4.1，Metal **4**（支持 `nvfbhidpi=1` / `nvfbvrr=1` / `nvfbhdr=1` / Game Mode） |
+| 内屏 2560×1600@240 | ✅ | 正常（开启 `nvfbhidpi=1` 可解锁精细 HiDPI 缩放） |
+| 外接屏 1080p@300 | ✅ | 扩展模式，支持 VRR（48–300Hz）与 HDR10 |
+| Wi-Fi MT7925 | ✅ | 26.7.3 原生前端（WTLWireless 0.15.5），CoreWLAN / `en1` |
 | 蓝牙 MT7925 | ✅ | `State: On` / `THIRD_PARTY_DONGLE`，可配对 |
-| 音频输出 | ✅ | 内置扬声器、耳机 |
+| 音频输出 | ✅ | 内置扬声器（可选 10 段 EQ）、耳机 |
 | 亮度调节 | ✅ | 硬件背光（`nvrmacpibl=1`） |
 | 电池电量 | ✅ | 百分比 / 健康度 |
 | 交流电状态 | ✅ | 自写 SSDT-AC 修正（本机型专用） |
 | 触控板 | ✅ | 多指手势 |
 | 键盘 | ✅ | 正常 |
 | 摄像头 | ✅ | UVC |
-| 有线网卡 | ✅ | RTL8111 |
+| 有线网卡 | ✅ | RTL8111（3.0.4） |
 | USB 网络共享 | ✅ | HoRNDIS |
 | 合盖模式 | ✅ | 附脚本：接外屏禁睡、合盖熄内屏 |
-| **内置麦克风** | ❌ | 录音只有恒定底噪；AppleALC + SimpleHDA 也无效 |
+| **内置麦克风** | ✅ | **已解决**：AMD ACP6x PDM 驱动（原作者 [Game-5040/acp6x-pdm-macos](https://github.com/Game-5040/acp6x-pdm-macos)，MIT），支持 Siri |
+| **风扇 / 温度 / 限频 / 功耗墙** | ✅ | **Zfan 2.4.0**（`ECFanPMIO.kext 0.2`，CPPC 限频 + EC `0x37/0x38` 功耗墙已在 macOS 26.7.3 实测生效） |
 | **H.264 硬解** | ❌ | HEVC 支持，H.264 不支持（驱动限制） |
-| **风扇/温度** | ❌ | AMD 平台无 SMC 传感器 |
 | **外接屏热插拔** | ⚠️ | 拔插后可能黑屏，重启恢复 |
 | **关机速度** | ⚠️ | 偶发 shutdown stall |
 | **AMD 核显** | ❌ | 已 `disable-gpu` 屏蔽（macOS 无驱动） |
@@ -164,7 +176,7 @@ sudo bash zfan/setup.sh
 |---|---|---|---|
 | 16 | 有音频设备但扬声器没声 | 默认输出被设成了 `NVIDIA HDMI`（没接显示器） | 把默认输出切到 ALC245 |
 | 17 | 想用 AppleALC 修麦克风，装了 SimpleHDA 仍无声 | macOS 26 删了 `AppleHDA`；且 ALC245 被 NullMoth 的 `NMXAudio` 抢占，AppleHDA 根本没接管 | 放弃；需要麦克风请用 USB/耳麦 |
-| 18 | 录音全是恒定底噪 | NMXAudio 的输入通路没有真实采集 | 同上 |
+| 18 | 录音全是恒定底噪 | 本机内置麦克风实际挂载在 AMD ACP（`pci1022,15e2`）而非 ALC245 | 安装 [`mic/`](mic/README.md) 中的 AMD ACP6x PDM 驱动（原作者 [Game-5040/acp6x-pdm-macos](https://github.com/Game-5040/acp6x-pdm-macos)）；若第三方 App 录到静音，用 1401 → Tools → Microphone and camera 授予 TCC 权限 |
 
 ### 电池 / 电源
 
@@ -492,6 +504,7 @@ tools/                         合盖脚本、亮度工具、Wi-Fi 菜单栏 App
 OpenCore / Lilu / VirtualSMC / WhateverGreen / AppleALC / VoodooI2C / VoodooPS2 /
 BrcmPatchRAM / USBToolBox / NVMeFix / RestrictEvents / BrightnessKeys / ECEnabler /
 AMFIPass / AppleMCEReporterDisabler / RTL8111 / HoRNDIS /
-WTLMtkWireless / WTLMtkBluetooth / NullMoth NVIDIA driver
+WTLMtkWireless / WTLMtkBluetooth / NullMoth NVIDIA driver /
+[**Game-5040/acp6x-pdm-macos**](https://github.com/Game-5040/acp6x-pdm-macos)（AMD ACP6x PDM 内置麦克风驱动）
 以及 [AMD Vanilla](https://github.com/AMD-OSX/AMD_Vanilla) 的内核补丁。
 完整链接见 [DRIVERS.md](DRIVERS.md)。

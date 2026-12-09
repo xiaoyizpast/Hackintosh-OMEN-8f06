@@ -1,3 +1,23 @@
+## v1.3.0（2026-12-09）
+
+### 新增
+
+- **内置麦克风驱动整合（解决 [#1](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06/issues/1)）**：整合 [@Game-5040](https://github.com/Game-5040) 开源的 [**acp6x-pdm-macos**](https://github.com/Game-5040/acp6x-pdm-macos) v1.0.0（MIT License，版权归原作者 Game-5040）：
+  - 新增 [`mic/`](mic/README.md) 目录：`ACPCapture.kext`、`ACPMicPlugin.driver`、一键安装/卸载脚本 `install.sh` / `uninstall.sh` 与原始 MIT 许可 `LICENSE-acp6x-pdm-macos.txt`
+  - `boards/8F06/EFI/OC/config.plist` 新增 `ACPCapture.kext`（`MinKernel: 25.0.0`）并默认开启 `MaxBIOSVersion=true`
+  - `fetch-kexts.py` 与 `tools/kexts.json` 加入 `Game-5040/acp6x-pdm-macos`
+  - 本机 HP OMEN 8F06 · macOS 26.7.3 (25G342) 实测通过：`AMD ACP PDM Microphone`（2ch / 48 kHz / 支持 Siri），硬件采集实测 `peak=0.272 / rms=0.128`
+- **Zfan 2.4.0 / `ECFanPMIO.kext 0.2` 完成 macOS 26.7.3 真机编译与验证**：
+  - 仓库内 `zfan/kext/ECFanPMIO.kext` 更新为 macOS 实机编译并通过 `_kmod_info` 校验的 **0.2** 版本
+  - 实测：`kern.ecfan`、`kern.cpufreq (4129 MHz)`、`kern.cpupower (37.3 W)`、`kern.cppc (en=1 min=37 max=135 epp=128)`、`kern.ecpl (ospl=45 ospt=45)` 全部生效
+
+### 修复
+
+- `zfan/build.sh`：为 `swiftc` 补全 `-sdk "$SDK"` 参数并按 SDK 实际情况检测 `-lkmod`
+- `zfan/setup.sh` / `tools/macos/get-efi.sh`：自动识别 ESP 实际挂载点（兼容 `NO NAME` / `EFI` / `SYSTEM` 等卷标），修正 `sudo` 下 LaunchAgent UID、FAT32 AppleDouble 复制与 `get-efi.sh` 缺少 `import os` / 支持 `26.7.*`
+- `tools/clamshell/`：修复硬编码路径 `/Users/macos/bin` → `/usr/local/bin`
+- 更新 `README.md`、`README.en.md`、`STATUS.md`、`DRIVERS.md`、`LICENSES.md` 为 macOS 26.7.3 / NullMoth 3.4.1 / WTLWireless 0.15.5 实测状态
+
 ## 2026-12-09
 
 - zfan: 2.4.0 / `ECFanPMIO` 0.2（源码更新，需在 macOS 下运行 `bash zfan/build.sh` 重新编译）

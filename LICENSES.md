@@ -53,6 +53,7 @@ SOFTWARE.
 | USBToolBox | 见仓库 | https://github.com/USBToolBox/kext |
 | MtkWlan | ISC | https://github.com/watchthelight-labs/WTLMtkWireless |
 | MtkBt | 见仓库 | https://github.com/watchthelight-labs/WTLMtkBluetooth |
+| **acp6x-pdm-macos**（作者 **Game-5040**） | **MIT** | https://github.com/Game-5040/acp6x-pdm-macos/blob/main/LICENSE（副本见 `mic/LICENSE-acp6x-pdm-macos.txt`） |
 | NullMoth NVIDIA driver | 见仓库 | https://github.com/nullmoth/nvidia-macos-driver |
 
 **GPL 说明**：VoodooI2C（GPL-3.0）与 BrcmPatchRAM（GPL-2.0）若要以二进制形式再分发，

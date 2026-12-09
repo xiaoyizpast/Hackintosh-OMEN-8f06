@@ -4,7 +4,7 @@
 <dict>
   <key>Label</key><string>com.local.clamshell</string>
   <key>ProgramArguments</key>
-  <array><string>/bin/bash</string><string>/Users/macos/bin/clamshell-daemon.sh</string></array>
+  <array><string>/bin/bash</string><string>/usr/local/bin/clamshell-daemon.sh</string></array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>StandardOutPath</key><string>/var/log/clamshell.log</string>

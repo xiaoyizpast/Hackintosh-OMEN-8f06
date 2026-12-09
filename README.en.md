@@ -4,9 +4,9 @@ An OpenCore configuration, field notes and driver list for running **macOS 26** 
 **HP HyperX OMEN PRO 16 (8F06)** (subsystem `103c:8f06`). **Not a universal EFI** — do not
 use it on other models.
 
-- OS: macOS 26.0 Tahoe (25A354), verified
+- OS: macOS **26.7.3 Tahoe (25G342)**, verified
 - Bootloader: OpenCore 1.0.9
-- GPU: NullMoth third-party driver 2.8.1 (**not included** in this repository)
+- GPU: NullMoth third-party driver **3.4.1** (**not included** in this repository)
 
 [简体中文](README.md) · English
 
@@ -16,7 +16,9 @@ use it on other models.
 
 > 📌 **Post-v1 pitfalls and how to obtain files: [PITFALLS-2.md](PITFALLS-2.md)**
 
-> ⛔ **CPU power limits and frequency caps are not adjustable on macOS** — see [PITFALLS-2.md](PITFALLS-2.md)
+> ✅ **Built-in Microphone Working**: Integrated [**Game-5040 / acp6x-pdm-macos**](https://github.com/Game-5040/acp6x-pdm-macos) (MIT License) for the AMD ACP6x PDM digital microphone array (`pci1022,15e2`), including Siri support — see [`mic/README.en.md`](mic/README.en.md). Thanks to [@Game-5040](https://github.com/Game-5040) ([#1](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06/issues/1)).
+>
+> ✅ **CPU Power Limit & Frequency Cap Verified on macOS 26.7.3**: Zfan 2.4.0 (`ECFanPMIO.kext 0.2`) supports AMD CPPC frequency capping (`MSR 0xC00102B3`) and pure-EC power limits (`EC 0x37/0x38`) — see [PITFALLS-2.md](PITFALLS-2.md) and [zfan/README.en.md](zfan/README.en.md).
 
 > 💬 **QQ group: 1109117425**
 
@@ -53,8 +55,8 @@ See [zfan/README.en.md](zfan/README.en.md).
 | Battery | ✅ | Percentage / health |
 | AC state | ✅ | Custom SSDT-AC |
 | Trackpad | ✅ | Multi-touch gestures |
-| Fan control | ✅ | Zfan (`zfan/`) |
-| CPU power / frequency cap | ❌ | Not adjustable on macOS |
+| Built-in microphone | ✅ | **Working** via [Game-5040/acp6x-pdm-macos](https://github.com/Game-5040/acp6x-pdm-macos) (MIT), 2ch / 48 kHz + Siri (`mic/`) |
+| Fan / CPU power / frequency cap | ✅ | Zfan 2.4.0 (`ECFanPMIO 0.2`, CPPC + EC `0x37/0x38`) |
 
 ## macOS 26.7.2 upgrade notes (2026-11-10)
 

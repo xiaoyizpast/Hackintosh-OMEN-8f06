@@ -17,6 +17,7 @@
     {"name": "VoodooI2C.kext", "repo": "VoodooI2C/VoodooI2C"},
     {"name": "VoodooI2CHID.kext", "repo": "VoodooI2C/VoodooI2C"},
     {"name": "MtkWlan.kext", "repo": "watchthelight-labs/WTLMtkWireless"},
-    {"name": "MtkBt.kext", "repo": "watchthelight-labs/WTLMtkBluetooth"}
+    {"name": "MtkBt.kext", "repo": "watchthelight-labs/WTLMtkBluetooth"},
+    {"name": "ACPCapture.kext", "repo": "Game-5040/acp6x-pdm-macos"}
   ]
 }

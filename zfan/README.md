@@ -4,7 +4,7 @@
 
 **风扇控制 + CPU 精确频率上限（CPPC）+ CPU 功耗墙（EC `0x37/0x38`）源码已支持（2.4.0 / `ECFanPMIO` 0.2）。**
 
-> ⚠️ **注意（需在 macOS 上重新编译）**：仓库内 `zfan/kext/ECFanPMIO.kext` 预编译二进制仍为 `0.1` 旧版（仅支持风扇与只读遥测）。使用 `2.4.0` 的 CPPC 限频与 EC 功耗墙前，请在 macOS 下先执行一次 **`bash zfan/build.sh`** 重新编译 `ECFanPMIO.kext` 与 `Zfan.app`，再运行 `sudo bash zfan/setup.sh` 并重启。
+> ✅ **已更新（macOS 26.7.3 实机编译与验证通过）**：仓库内 `zfan/kext/ECFanPMIO.kext` 已更新为 **`0.2`** 预编译二进制（已通过 `_kmod_info` 校验，macOS 26.7.3 实测 `kern.cppc` 与 `kern.ecpl` 全部生效）。如需从源码重新编译 `Zfan.app` 或修改代码，可运行 `bash zfan/build.sh` 后再执行 `sudo bash zfan/setup.sh`。
 
 | 项目 | 说明 |
 |---|---|

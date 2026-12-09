@@ -57,11 +57,14 @@ say "release 已解压：\n$(basename "$ROOT")"
 
 # 3. 挂载 ESP + 备份
 ask "将挂载 EFI 分区并备份现有 EFI。继续？" || exit 0
-ESP=$(diskutil list | awk '/EFI EFI/ {print $NF; exit}')
+ESP=$(diskutil list internal physical | awk '/EFI/ {print $NF; exit}')
 [ -n "$ESP" ] || fail "找不到 EFI 分区"
-osascript -e "do shell script \"diskutil mount $ESP\" with administrator privileges" >/dev/null || fail "挂载 $ESP 失败"
-VOL="/Volumes/EFI"
-[ -d "$VOL/EFI" ] || fail "EFI 分区未挂载到 $VOL"
+VOL=$(diskutil info "$ESP" | awk -F': *' '/Mount Point:/ {print $2}')
+if [ -z "$VOL" ]; then
+  osascript -e "do shell script \"diskutil mount $ESP\" with administrator privileges" >/dev/null || fail "挂载 $ESP 失败"
+  VOL=$(diskutil info "$ESP" | awk -F': *' '/Mount Point:/ {print $2}')
+fi
+[ -n "$VOL" ] && [ -d "$VOL/EFI" ] || fail "EFI 分区未挂载或缺少 EFI 目录（$ESP -> $VOL）"
 BACKUP="$HOME/Desktop/EFI-backup-$(date +%Y%m%d-%H%M%S).zip"
 (cd "$VOL" && zip -qr "$BACKUP" EFI) || fail "备份失败"
 say "已备份到：\n$BACKUP"
@@ -113,11 +116,11 @@ say "驱动已补全：\n$(ls "$KEXT_DIR" | tr '\n' ' ')"
 # 6. 已验证调整项
 VER=$(sw_vers -productVersion)
 MTK_NATIVE=""
-case "$VER" in 26.7.1|26.7.2) MTK_NATIVE="mtkfe=native mtknativeif=1";; esac
+case "$VER" in 26.7.*) MTK_NATIVE="mtkfe=native mtknativeif=1";; esac
 export MTK_NATIVE
 ask "应用已验证的 boot-args 和蓝牙 NVRAM 设置？\n\n这会修改 config.plist 与 NVRAM。继续？" || exit 0
 python3 - "$VOL/EFI/OC/config.plist" <<'PY' || fail "修改 config.plist 失败"
-import plistlib, sys
+import os, plistlib, sys
 p = sys.argv[1]
 d = plistlib.load(open(p, "rb"))
 args = ("debug=0x100 keepsyms=1 -amfipassbeta -vi2c-force-polling revpatch=sbvmm "

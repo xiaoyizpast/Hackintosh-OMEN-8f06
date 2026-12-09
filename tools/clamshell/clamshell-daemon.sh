@@ -1,8 +1,8 @@
 #!/bin/bash
 # 合盖模式守护：接外接屏时禁止睡眠，合盖时熄灭内屏背光，开盖恢复
 BRIGHT_STATE=/var/run/clamshell_brightness
-DB=/Users/macos/bin/dbright
-DISP=/Users/macos/bin/displays
+DB=/usr/local/bin/dbright
+DISP=/usr/local/bin/displays
 
 restore() {
     if [ -f "$BRIGHT_STATE" ]; then

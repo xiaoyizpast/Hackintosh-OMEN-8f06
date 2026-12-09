@@ -849,6 +849,24 @@
 				<key>PlistPath</key>
 				<string>Contents/Info.plist</string>
 			</dict>
+			<dict>
+				<key>Arch</key>
+				<string>x86_64</string>
+				<key>BundlePath</key>
+				<string>ACPCapture.kext</string>
+				<key>Comment</key>
+				<string>AMD ACP6x PDM built-in microphone (Game-5040/acp6x-pdm-macos, MIT)</string>
+				<key>Enabled</key>
+				<true/>
+				<key>ExecutablePath</key>
+				<string>Contents/MacOS/ACPCapture</string>
+				<key>MaxKernel</key>
+				<string></string>
+				<key>MinKernel</key>
+				<string>25.0.0</string>
+				<key>PlistPath</key>
+				<string>Contents/Info.plist</string>
+			</dict>
 		</array>
 		<key>Block</key>
 		<array>
@@ -2213,7 +2231,7 @@
 			<key>MLB</key>
 			<string>00000000000000000</string>
 			<key>MaxBIOSVersion</key>
-			<false/>
+			<true/>
 			<key>ProcessorType</key>
 			<integer>3841</integer>
 			<key>ROM</key>

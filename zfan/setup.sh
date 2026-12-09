@@ -30,21 +30,31 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 KEXT_SRC="$HERE/kext/ECFanPMIO.kext"
 [[ -d "$KEXT_SRC" ]] || die "找不到 $KEXT_SRC（请先运行 bash zfan/build.sh 编译）"
 
-ESP=$(diskutil list | awk '/EFI EFI/ {print $NF; exit}')
+TARGET_USER="${SUDO_USER:-$USER}"
+TARGET_HOME="$(dscl . -read "/Users/$TARGET_USER" NFSHomeDirectory 2>/dev/null | awk '{print $2}')"
+[[ -n "$TARGET_HOME" ]] || TARGET_HOME="/Users/$TARGET_USER"
+TARGET_UID="$(id -u "$TARGET_USER")"
+
+ESP="$(diskutil list internal physical | awk '/EFI/ {print $NF; exit}')"
 [[ -n "$ESP" ]] || die "找不到 EFI 分区"
-diskutil mount "$ESP" >/dev/null 2>&1 || die "挂载 $ESP 失败"
-VOL="/Volumes/EFI"
-[[ -d "$VOL/EFI" ]] || die "EFI 未挂载到 $VOL"
+VOL="$(diskutil info "$ESP" | awk -F': *' '/Mount Point:/ {print $2}')"
+if [[ -z "$VOL" ]]; then
+  diskutil mount "$ESP" >/dev/null 2>&1 || die "挂载 $ESP 失败"
+  VOL="$(diskutil info "$ESP" | awk -F': *' '/Mount Point:/ {print $2}')"
+fi
+[[ -n "$VOL" && -d "$VOL/EFI" ]] || die "EFI 未挂载或缺少 EFI 目录（$ESP -> $VOL）"
 ok "EFI: $VOL ($ESP)"
 
 # 备份
-BACKUP="$HOME/Desktop/EFI-backup-zfan-$(date +%Y%m%d-%H%M%S).zip"
+BACKUP="$TARGET_HOME/Desktop/EFI-backup-zfan-$(date +%Y%m%d-%H%M%S).zip"
 (cd "$VOL" && zip -qr "$BACKUP" EFI) && ok "已备份 EFI 到 $BACKUP"
+chown "$TARGET_USER:staff" "$BACKUP" 2>/dev/null || true
 
 ask "将 ECFanPMIO.kext 写入 EFI 并启用 config 项。继续？" || exit 0
 mkdir -p "$VOL/EFI/OC/Kexts"
 rm -rf "$VOL/EFI/OC/Kexts/ECFanPMIO.kext"
-cp -R "$KEXT_SRC" "$VOL/EFI/OC/Kexts/"
+COPYFILE_DISABLE=1 cp -RX "$KEXT_SRC" "$VOL/EFI/OC/Kexts/"
+find "$VOL/EFI/OC/Kexts/ECFanPMIO.kext" -name '._*' -delete 2>/dev/null || true
 python3 - "$VOL/EFI/OC/config.plist" <<'PY' || die "修改 config.plist 失败"
 import plistlib, sys
 p = sys.argv[1]
@@ -94,8 +104,8 @@ cat > "$AG" <<'PLIST'
   <key>LimitLoadToSessionType</key><string>Aqua</string>
 </dict></plist>
 PLIST
-launchctl bootout gui/$(id -u) "$AG" 2>/dev/null || true
-launchctl bootstrap gui/$(id -u) "$AG" 2>/dev/null || true
+launchctl bootout "gui/$TARGET_UID/com.local.fancontrol" 2>/dev/null || true
+launchctl asuser "$TARGET_UID" launchctl bootstrap "gui/$TARGET_UID" "$AG" 2>/dev/null || true
 ok "LaunchAgent 已安装"
 
 # 开机守护（登录前接管）

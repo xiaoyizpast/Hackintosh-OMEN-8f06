@@ -24,6 +24,7 @@ MANIFEST = [
     ("jwise/HoRNDIS",               ["HoRNDIS.kext"],                             "HoRNDIS (RNDIS)"),
     ("watchthelight-labs/WTLMtkWireless", ["MtkWlan.kext"],                       "MT7925 Wi-Fi"),
     ("watchthelight-labs/WTLMtkBluetooth", ["MtkBt.kext"],                        "MT7925 蓝牙固件"),
+    ("Game-5040/acp6x-pdm-macos",   ["ACPCapture.kext"],                          "AMD ACP6x 内置麦克风 (MIT, by Game-5040)"),
 ]
 
 API = "https://api.github.com"

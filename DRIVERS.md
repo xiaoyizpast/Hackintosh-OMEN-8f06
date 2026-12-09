@@ -39,18 +39,27 @@
 
 | kext | 版本 | 作用 | 来源 | 许可证 |
 |---|---|---|---|---|
-| MtkWlan | 0.12.1 | MediaTek MT7925 Wi-Fi（PCIe） | https://github.com/watchthelight-labs/WTLMtkWireless | ISC |
-| MtkBt | 0.2.4 | MT7925 蓝牙固件加载（USB） | https://github.com/watchthelight-labs/WTLMtkBluetooth | 见仓库 |
+| WTLWireless / WTLWireless.Native | 0.15.5 | MediaTek MT7925 Wi-Fi 原生前端（PCIe） | https://github.com/watchthelight-labs/WTLMtkWireless | ISC |
+| WTLWireless.Bt | 0.15.5 | MT7925 蓝牙固件加载（USB） | https://github.com/watchthelight-labs/WTLMtkBluetooth | 见仓库 |
 | BlueToolFixup | 2.7.3 | 让 bluetoothd 接受第三方蓝牙控制器 | https://github.com/acidanthera/BrcmPatchRAM | **GPL-2.0** |
-| RealtekRTL8111 | 2.4.2 | 有线网卡 | https://github.com/Mieze/RTL8111_driver_for_OS_X | 见仓库 |
+| RealtekRTL8111 | 3.0.4 | 有线网卡 | https://github.com/Mieze/RTL8111_driver_for_OS_X | 见仓库 |
 | HoRNDIS | 9.2 | USB 网络共享（手机热点） | https://github.com/jwise/HoRNDIS | 见仓库 |
 | USBToolBox + UTBDefault | 1.2.0 | USB 端口映射框架（当前为占位，未做映射） | https://github.com/USBToolBox/kext | 见仓库 |
+
+## 四（补）、内置麦克风（AMD ACP6x PDM）
+
+| 组件 | 版本 | 作用 | 作者 / 来源 | 许可证 |
+|---|---|---|---|---|
+| **ACPCapture.kext** | 0.1.0 (v1.0.0) | AMD ACP6x (`pci1022,15e2`) PDM DMA 采集 kext（`MinKernel: 25.0.0`） | **Game-5040** · https://github.com/Game-5040/acp6x-pdm-macos | **MIT** |
+| **ACPMicPlugin.driver** | v1.0.0 | CoreAudio HAL 输入插件（`AMD ACP PDM Microphone`，含 Siri `'imic'` 控件） | **Game-5040** · https://github.com/Game-5040/acp6x-pdm-macos | **MIT** |
+
+> 整合与安装说明见 [`mic/README.md`](mic/README.md)，完整 MIT 许可证见 [`mic/LICENSE-acp6x-pdm-macos.txt`](mic/LICENSE-acp6x-pdm-macos.txt)。
 
 ## 五、显卡（**不包含在本 EFI 中**）
 
 | 组件 | 版本 | 说明 |
 |---|---|---|
-| NullMoth NVIDIA 驱动 | 2.8.1 | 安装在 `/Library/Extensions`，不在 EFI 里 |
+| NullMoth NVIDIA 驱动 | 3.4.1 | 安装在 `/Library/Extensions`，不在 EFI 里（附 1401 管理工具） |
 | 来源 | https://github.com/nullmoth/nvidia-macos-driver | 安装器：https://github.com/nullmoth/1401 |
 
 安装后获得：Metal 4、NVENC/NVDEC（HEVC 硬解可用，H.264 不支持）。
