@@ -2,7 +2,7 @@
 
 [English](README.en.md)
 
-**风扇控制 + CPU 精确频率上限（CPPC）+ CPU 功耗墙（EC `0x37/0x38`）源码已支持（2.4.0 / `ECFanPMIO` 0.2）。**
+**风扇控制 + CPU 精确频率上限（CPPC）+ CPU 功耗墙（EC `0x37/0x38`）源码已全面重构升级至 3.0.0（`ECFanPMIO` 0.2）。**
 
 > ✅ **已更新（macOS 26.7.3 实机编译与验证通过）**：仓库内 `zfan/kext/ECFanPMIO.kext` 已更新为 **`0.2`** 预编译二进制（已通过 `_kmod_info` 校验，macOS 26.7.3 实测 `kern.cppc` 与 `kern.ecpl` 全部生效）。如需从源码重新编译 `Zfan.app` 或修改代码，可运行 `bash zfan/build.sh` 后再执行 `sudo bash zfan/setup.sh`。
 
@@ -16,6 +16,29 @@
 | 转速 / 温度 | EC `0xB0–0xB3` / `0x57` / `0xB7` |
 | CPU 功耗 / 频率 | RAPL (`0xC0010299/B`) / APERF-MPERF (`0xE7/E8`) |
 | 作者 | xiaoyizpast · MIT |
+
+## 3.0.0 全面重构（G-Helper 风格 · SwiftUI + 新图标）
+
+- **G-Helper 风格紧凑控制面板（菜单栏即点即开 + 支持固定悬浮窗）**：
+  - 左键点击菜单栏图标弹出紧凑面板（点击右上角 `📌` 可固定为独立悬浮窗），右键支持一键切换模式与恢复自动风扇
+  - 顶部 4 格实时传感器状态条（CPU 温/频/功耗、GPU 温/占用/显存、双风扇 RPM、内存/负载）
+  - 4 套 G-Helper 风格模式卡片（`静音 25W` / `办公 35W` / `均衡 45W` / `狂暴 55W`），手动微调时自动标识「自定义参数」
+- **精细化拉条调节（带 140ms 防抖与实时 GHz / W 读数）**：
+  - **CPU 频率上限拉条（CPPC `MaxPerf`）**：动态读取本机 `kern.cppc` 真实上限（9955HX 为 `37..231`），平滑拖动 `0.6 GHz ↔ 满血`，附一键「满血」复位
+  - **CPU 功耗墙拉条（EC `0x37/0x38`）**：`15–85W` 逐瓦调节 + 独立「不限 (`0xFE`)」开关
+  - **加速偏好（EPP）连续拉条**：`0 (性能优先) ↔ 255 (极致省电)`，并向 `zfan-boot.sh` 写入 `eppRaw` 精确值
+  - **风扇三模切换**：`自动 (BIOS)` / `固定转速拉条 (30%–90%)` / **全新交互式 4 点温控曲线**（带当前温度实时橘色工作点、拖动坐标气泡、自动防交叉与防除零保护）
+- **全新定制应用图标**：暗钛金属圆角矩形 + 7 叶涡轮风扇 + 青橙温控刻度环（`zfan/assets/AppIcon.icns`）
+- **状态栏极简默认与内置诊断工具**：
+  - **状态栏默认仅显示 CPU 温度**（如 `54°C`），设置抽屉仍支持按需勾选 GPU 温度 / 频率 / 功耗 / 转速
+  - **内置「环境自检」抽屉**：一键核验系统/CPU、ECFanPMIO 内核驱动、EC 传感器与风扇通信、CPPC 频率上限、EC 功耗墙、MSR 实时频/功耗、状态文件权限及安装/自启环境，支持复制自检报告与导出诊断包
+  - **内置「日志输出」选项**：支持开启文件日志（`~/Library/Logs/Zfan/zfan.log`，2MB 自动轮转）、可选遥测采样记录、面板内实时查看/复制/清空日志与一键打开日志目录
+  - **一键打包 DMG**：运行 `bash zfan/build.sh --dmg` 或 `bash zfan/package-dmg.sh` 生成 `Zfan-3.0.0-macos.dmg`
+- **底层 Bug 彻底修复**：
+  - **零主线程卡顿**：所有 `sysctl`（含 `kern.cpufreq`/`kern.cpupower` 150ms 采样）与 `IOKit` 读取全部移至后台串行队列
+  - **单实例防多开**：重复启动或登录恢复时自动唤醒已有实例，杜绝双图标与 EC 并发冲突
+  - **统一登录自启检测**：兼容 `/Library/LaunchAgents` 与 `~/Library/LaunchAgents`，不再重复创建两份自启项
+  - **电池自动省电防抖**：双采样周期防抖，拔电自动切 `25W · 2.2G`，插电自动恢复
 
 ## 2.4.0 更新（2026-12-09）
 
@@ -53,7 +76,7 @@
 
 ```bash
 # 1. 需要 Xcode Command Line Tools（xcode-select --install）
-bash zfan/build.sh
+bash zfan/build.sh --dmg
 
 # 2. 写入 EFI、安装 Zfan.app / fan CLI / 开机守护
 sudo bash zfan/setup.sh

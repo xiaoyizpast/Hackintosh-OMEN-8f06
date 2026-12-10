@@ -21,7 +21,7 @@ has_ecpl=0; sysctl -n kern.ecpl >/dev/null 2>&1 && has_ecpl=1
 
 get() { $PB -c "Print :$1" "$STATE" 2>/dev/null; }
 fan=$(get fanPreset); curve=$(get curveOn)
-epp=$(get eppPreset); cpb=$(get cpbOff); batt=$(get batteryAuto)
+epp=$(get eppPreset); epp_raw=$(get eppRaw); cpb=$(get cpbOff); batt=$(get batteryAuto)
 cppc_max=$(get cppcMax); ecpl=$(get ecPowerLimit)
 [ -n "$fan" ] || fan=auto
 [ -n "$cppc_max" ] || cppc_max=0
@@ -55,7 +55,11 @@ if [ "$batt" = "true" ] && [ "$on_battery" = "1" ]; then
   note "battery auto: cppc=37:76:255 (has=$has_cppc), ecpl=25W (has=$has_ecpl), CPB off"
 else
   if [ "$has_cppc" = "1" ] && [ "$cppc_max" -gt 0 ] 2>/dev/null; then
-    ev=$(epp_to_val "$epp")
+    if [ -n "${epp_raw:-}" ] && [ "$epp_raw" -ge 0 ] 2>/dev/null && [ "$epp_raw" -le 255 ] 2>/dev/null; then
+      ev="$epp_raw"
+    else
+      ev=$(epp_to_val "$epp")
+    fi
     sysctl kern.cppc_set="37:${cppc_max}:${ev}" >/dev/null 2>&1
     note "CPPC applied: 37:${cppc_max}:${ev}"
   else

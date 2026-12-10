@@ -45,19 +45,19 @@ sudo bash audio/install.sh
 
 详见 [audio/README.md](audio/README.md)。DTS GPEQ 为私有编码，曲线为近似值。
 
-## Zfan：风扇 / 频率 / 功耗墙控制（2.4.0 源码已支持）
+## Zfan 3.0.0：风扇 / 频率 / 功耗墙控制（G-Helper 风格全面重构）
 
-本仓库配套 **Zfan** —— macOS 下的风扇、CPU 频率上限与功耗墙控制 App：
+本仓库配套 **Zfan 3.0.0** —— macOS 下的 G-Helper 风格风扇、CPU 频率上限与功耗墙控制 App（附定制图标与 `.dmg` 安装包）：
 
-- 风扇预设（安静 45% / 平衡 65% / 狂暴 100% / 自动）与 4 点手动温度曲线
-- **CPU 频率上限（CPPC `MSR 0xC00102B3`）**：线性区 `Freq ≈ MaxPerf × 28.65 MHz`，SMU 自动安全配压
-- **CPU 功耗墙（纯写 EC `0x37 OSPL / 0x38 OSPT`）**：无需 WMI/SMI，`15–85W` 安全钳位
-- 一键预设（`fan profile eco/office/balanced/full`）、EPP 五档、电池自动省电（25W + CPPC 76）、菜单栏常驻
+- **G-Helper 风格单屏紧凑面板**：菜单栏默认仅显示 CPU 温度（可按需勾选其他指标），左键弹出面板、支持固定悬浮窗、右键快速切模式
+- **全拉条精细调校**：CPU 频率上限拉条（CPPC `MSR 0xC00102B3`，`37..231`）、CPU 功耗墙拉条（EC `0x37/0x38`，`15–85W` / 不限）、EPP 加速偏好拉条、风扇三模调节（自动 / 手动拉条 30%–90% / 交互式 4 点温控曲线）
+- **内置环境自检与日志输出**：一键核验内核驱动 / EC / CPPC / 功耗墙 / 自启状态；支持开启文件日志（`~/Library/Logs/Zfan/zfan.log`）与面板内实时查看
+- 电池拔电自动省电（25W + CPPC 76）、单实例防多开、后台异步采样零卡顿
 
-编译并一键补全运行环境（macOS）：
+下载 Releases 中的 `Zfan-3.0.0-macos.dmg` 拖入「应用程序」，或从源码编译并一键安装：
 
 ```bash
-bash zfan/build.sh
+bash zfan/build.sh --dmg
 sudo bash zfan/setup.sh
 ```
 
@@ -90,7 +90,7 @@ sudo bash zfan/setup.sh
 | USB 网络共享 | ✅ | HoRNDIS |
 | 合盖模式 | ✅ | 附脚本：接外屏禁睡、合盖熄内屏 |
 | **内置麦克风** | ✅ | **已解决**：AMD ACP6x PDM 驱动（原作者 [Game-5040/acp6x-pdm-macos](https://github.com/Game-5040/acp6x-pdm-macos)，MIT），支持 Siri |
-| **风扇 / 温度 / 限频 / 功耗墙** | ✅ | **Zfan 2.4.0**（`ECFanPMIO.kext 0.2`，CPPC 限频 + EC `0x37/0x38` 功耗墙已在 macOS 26.7.3 实测生效） |
+| **风扇 / 温度 / 限频 / 功耗墙** | ✅ | **Zfan 3.0.0**（G-Helper 风格重构 · 拉条调频/功耗/风扇 · 环境自检 · 日志输出 · `ECFanPMIO.kext 0.2`） |
 | **H.264 硬解** | ❌ | HEVC 支持，H.264 不支持（驱动限制） |
 | **外接屏热插拔** | ⚠️ | 拔插后可能黑屏，重启恢复 |
 | **关机速度** | ⚠️ | 偶发 shutdown stall |
