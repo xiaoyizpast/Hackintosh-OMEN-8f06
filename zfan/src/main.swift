@@ -4,12 +4,14 @@ import SwiftUI
 private let kZfanShowNotification = Notification.Name("com.local.zfan.showPanel")
 
 @MainActor
-final class ZfanAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate {
+final class ZfanAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate, NSMenuDelegate {
     private let store = ZfanStore()
     private var statusItem: NSStatusItem!
     private var popover: NSPopover!
     private var pinnedWindow: NSPanel?
     private var contextMenu: NSMenu!
+    private var gpuBoostMenuItem: NSMenuItem?
+    private var gpuBoostAutoMenuItem: NSMenuItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // 1. Single-instance guard: never spawn duplicate Zfan icons!
@@ -198,6 +200,7 @@ final class ZfanAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate,
 
     private func buildContextMenu() {
         contextMenu = NSMenu()
+        contextMenu.delegate = self
         let showItem = NSMenuItem(title: "打开 Zfan 面板", action: #selector(showPanel), keyEquivalent: "")
         showItem.target = self
         contextMenu.addItem(showItem)
@@ -211,6 +214,17 @@ final class ZfanAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate,
         }
 
         contextMenu.addItem(.separator())
+        let boostItem = NSMenuItem(title: "GPU 满频 (Boost)", action: #selector(quickToggleGPUBoost), keyEquivalent: "")
+        boostItem.target = self
+        contextMenu.addItem(boostItem)
+        gpuBoostMenuItem = boostItem
+
+        let boostAutoItem = NSMenuItem(title: "电源自动联动 GPU 满频", action: #selector(quickToggleGPUBoostAuto), keyEquivalent: "")
+        boostAutoItem.target = self
+        contextMenu.addItem(boostAutoItem)
+        gpuBoostAutoMenuItem = boostAutoItem
+
+        contextMenu.addItem(.separator())
         let autoFan = NSMenuItem(title: "风扇恢复自动 (BIOS)", action: #selector(quickFanAuto), keyEquivalent: "")
         autoFan.target = self
         contextMenu.addItem(autoFan)
@@ -222,6 +236,25 @@ final class ZfanAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate,
         contextMenu.addItem(.separator())
         let quitItem = NSMenuItem(title: "退出 Zfan", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         contextMenu.addItem(quitItem)
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        let avail = store.gpuBoostAvailable
+        gpuBoostMenuItem?.isHidden = !avail
+        gpuBoostAutoMenuItem?.isHidden = !avail
+        if avail {
+            gpuBoostMenuItem?.state = store.gpuBoostOn ? .on : .off
+            gpuBoostMenuItem?.title = store.gpuBoostOn ? "GPU 满频（已开启）" : "GPU 满频（已关闭）"
+            gpuBoostAutoMenuItem?.state = store.gpuBoostAutoPower ? .on : .off
+        }
+    }
+
+    @objc private func quickToggleGPUBoost() {
+        Task { @MainActor in store.toggleGPUBoost() }
+    }
+
+    @objc private func quickToggleGPUBoostAuto() {
+        Task { @MainActor in store.setGPUBoostAutoPower(!store.gpuBoostAutoPower) }
     }
 
     @objc private func quickModeMenu(_ sender: NSMenuItem) {

@@ -1,5 +1,5 @@
 #!/bin/bash
-# 在 macOS 上编译 ECFanPMIO.kext (0.2) 与 Zfan.app (3.0.0)（无需 Xcode 工程）
+# 在 macOS 上编译 ECFanPMIO.kext (0.2) 与 Zfan.app (3.0.1)（无需 Xcode 工程）
 # 用法：bash zfan/build.sh [--dmg]
 set -euo pipefail
 
@@ -60,9 +60,9 @@ echo "OK -> $KDIR/ECFanPMIO.kext"
 file "$KDIR/ECFanPMIO.kext/Contents/MacOS/ECFanPMIO" || true
 kextutil -n "$KDIR/ECFanPMIO.kext" 2>&1 || echo "(kextutil 告警在 OpenCore 注入时通常可忽略)"
 
-# 2. 编译 Zfan.app (3.0.0, SwiftUI + G-Helper 风格)
+# 2. 编译 Zfan.app (3.0.1, SwiftUI + G-Helper 风格)
 echo
-echo "==> [2/2] 编译 Zfan.app (3.0.0) ..."
+echo "==> [2/2] 编译 Zfan.app (3.0.1) ..."
 APP="$HERE/Zfan.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -92,8 +92,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleName</key><string>Zfan</string>
   <key>CFBundleDisplayName</key><string>Zfan</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>3.0.0</string>
-  <key>CFBundleVersion</key><string>300</string>
+  <key>CFBundleShortVersionString</key><string>3.0.1</string>
+  <key>CFBundleVersion</key><string>301</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
@@ -112,7 +112,7 @@ fi
 echo
 echo "编译完成！下一步运行："
 echo "  sudo bash \"$HERE/setup.sh\"        # 完整安装 kext + App + CLI + 开机守护"
-echo "  bash \"$HERE/package-dmg.sh\"       # 单独打包 Zfan-3.0.0-macos.dmg"
+echo "  bash \"$HERE/package-dmg.sh\"       # 单独打包 Zfan-3.0.1-macos.dmg"
 echo "重启后验证："
 echo "  sysctl kern.cppc kern.ecpl kern.ecfan"
 echo "  fan profile office"

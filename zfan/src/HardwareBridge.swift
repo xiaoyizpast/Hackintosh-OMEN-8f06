@@ -61,6 +61,9 @@ struct TelemetrySnapshot: Equatable {
     var onAC = true
     var batteryPct = -1
 
+    var gpuBoostAvailable = false
+    var gpuBoostOn = false
+
     var cppc = CPPCState()
     var ecpl = ECPLState()
     var timestamp = Date()
@@ -169,10 +172,13 @@ final class HardwareBridge {
         getloadavg(&loads, 3)
         s.load1 = loads[0]
 
-        // 5. Battery & AC
+        // 5. Battery & AC + NullMoth GPU Boost status
         let (ac, pct) = readBattery()
         s.onAC = ac
         s.batteryPct = pct
+        let (gbAvail, gbOn) = readGPUBoostStatus()
+        s.gpuBoostAvailable = gbAvail
+        s.gpuBoostOn = gbOn
 
         // 6. CPPC & ECPL
         s.cppc = readCPPC()
@@ -338,6 +344,49 @@ final class HardwareBridge {
             let st = self.readECPL()
             if let cb = completion {
                 DispatchQueue.main.async { cb(ok, st) }
+            }
+        }
+    }
+
+    // MARK: NullMoth GPU Boost (nvmtl-boost)
+
+    func readGPUBoostStatus() -> (available: Bool, enabled: Bool) {
+        let fm = FileManager.default
+        let daemon = "/Library/NullMoth/boost_daemon.sh"
+        let conf = "/Library/NullMoth/gpuboost"
+        guard fm.fileExists(atPath: daemon), fm.fileExists(atPath: conf) else {
+            return (false, false)
+        }
+        let text = (try? String(contentsOfFile: conf, encoding: .utf8)) ?? ""
+        let on = text.split(separator: "\n").contains { $0.trimmingCharacters(in: .whitespaces) == "gpuboost=1" }
+        return (true, on)
+    }
+
+    func setGPUBoostAsync(_ enable: Bool, completion: ((Bool, Bool) -> Void)? = nil) {
+        queue.async { [weak self] in
+            guard let self = self else { return }
+            let arg = enable ? "on" : "off"
+            let helper = "/usr/local/bin/zfan-gpuboost"
+            var ok = false
+            if FileManager.default.isExecutableFile(atPath: helper) {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/sudo")
+                p.arguments = ["-n", helper, arg]
+                let pipe = Pipe()
+                p.standardOutput = pipe
+                p.standardError = pipe
+                do {
+                    try p.run()
+                    p.waitUntilExit()
+                    ok = (p.terminationStatus == 0)
+                } catch {
+                    ok = false
+                }
+            }
+            let (_, nowOn) = self.readGPUBoostStatus()
+            ZfanLogger.shared.log(ok ? .info : .error, category: "GPUBoost", "set \(arg) -> \(ok ? "OK" : "FAIL") (state=\(nowOn ? "on" : "off"))")
+            if let cb = completion {
+                DispatchQueue.main.async { cb(ok, nowOn) }
             }
         }
     }
@@ -552,6 +601,19 @@ final class HardwareBridge {
             detail: flags.joined(separator: " · "),
             hint: envOK ? nil : (appInApplications ? "可在设置中勾选「登录自启」；可选运行 setup.sh 安装 CLI 与开机守护" : "建议将 Zfan.app 拖入「应用程序 (/Applications)」目录运行")
         ))
+
+        // 9. NullMoth GPU Boost (optional)
+        let (gbAvail, gbOn) = readGPUBoostStatus()
+        let hasBoostHelper = fm.isExecutableFile(atPath: "/usr/local/bin/zfan-gpuboost")
+        if gbAvail {
+            items.append(SelfCheckItem(
+                id: "gpuboost",
+                title: "GPU 满频守护 (nvmtl-boost)",
+                status: hasBoostHelper ? .pass : .warn,
+                detail: "状态：\(gbOn ? "已开启 (gpuboost=1)" : "已关闭 (gpuboost=0)") · 免密助手\(hasBoostHelper ? "就绪" : "未安装")",
+                hint: hasBoostHelper ? nil : "需安装 /usr/local/bin/zfan-gpuboost 以在 Zfan 内一键无弹窗切换"
+            ))
+        }
 
         return items
     }

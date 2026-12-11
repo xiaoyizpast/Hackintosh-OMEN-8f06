@@ -86,7 +86,7 @@ struct ZfanRootView: View {
                 HStack(spacing: 5) {
                     Text("Zfan")
                         .font(.system(size: 14.5, weight: .bold, design: .rounded))
-                    Text("3.0")
+                    Text("3.0.1")
                         .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
                         .foregroundColor(.accentColor)
                         .padding(.horizontal, 5)
@@ -100,6 +100,33 @@ struct ZfanRootView: View {
             }
 
             Spacer()
+
+            if store.gpuBoostAvailable {
+                Button {
+                    store.toggleGPUBoost()
+                } label: {
+                    HStack(spacing: 3.5) {
+                        Image(systemName: store.gpuBoostOn ? "flame.fill" : "bolt.slash")
+                            .font(.system(size: 9.5, weight: .semibold))
+                        Text(store.gpuBoostOn ? "GPU满频" : "GPU节能")
+                            .font(.system(size: 10, weight: .semibold))
+                    }
+                    .foregroundColor(store.gpuBoostOn ? .white : .secondary)
+                    .padding(.horizontal, 7.5)
+                    .padding(.vertical, 3.5)
+                    .background(
+                        store.gpuBoostOn
+                        ? AnyShapeStyle(LinearGradient(colors: [.orange, .red.opacity(0.85)], startPoint: .leading, endPoint: .trailing))
+                        : AnyShapeStyle(Color.primary.opacity(0.06))
+                    )
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(store.gpuBoostBusy)
+                .help(store.gpuBoostOn
+                      ? "点击关闭 NullMoth GPU 满频（电源联动：\(store.gpuBoostAutoPower ? "开" : "关")）"
+                      : "点击开启 NullMoth GPU 满频以消除 240Hz/台前调度动画掉帧（电源联动：\(store.gpuBoostAutoPower ? "开" : "关")）")
+            }
 
             HStack(spacing: 4) {
                 Image(systemName: store.snap.onAC ? "bolt.fill" : "battery.75")
@@ -761,6 +788,27 @@ struct ZfanRootView: View {
                     .controlSize(.mini)
                 }
 
+                if store.gpuBoostAvailable {
+                    HStack(spacing: 8) {
+                        Toggle("插电自动开启 / 拔电自动关闭 GPU 满频", isOn: Binding(
+                            get: { store.gpuBoostAutoPower },
+                            set: { store.setGPUBoostAutoPower($0) }
+                        ))
+                        .font(.system(size: 11))
+                        .toggleStyle(.checkbox)
+
+                        Spacer()
+
+                        Button(store.gpuBoostOn ? "关闭满频" : "开启满频") {
+                            store.toggleGPUBoost()
+                        }
+                        .font(.system(size: 10, weight: .medium))
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                        .disabled(store.gpuBoostBusy)
+                    }
+                }
+
                 Divider().opacity(0.35)
 
                 // Log output controls
@@ -856,7 +904,7 @@ struct ZfanRootView: View {
                     healthPill("CPPC", ok: store.snap.cppc.supported)
                     healthPill("功耗墙", ok: store.snap.ecpl.supported)
                     Spacer()
-                    Text("Zfan 3.0.0 · MIT · xiaoyizpast")
+                    Text("Zfan 3.0.1 · MIT · xiaoyizpast")
                         .font(.system(size: 9.5))
                         .foregroundColor(.secondary)
                 }

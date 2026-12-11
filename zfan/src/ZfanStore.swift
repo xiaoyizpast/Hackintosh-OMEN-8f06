@@ -114,6 +114,10 @@ final class ZfanStore: ObservableObject {
     // Smart options
     @Published var batteryAutoEco: Bool = true
     @Published var batteryEcoEngaged: Bool = false
+    @Published var gpuBoostAvailable: Bool = false
+    @Published var gpuBoostOn: Bool = false
+    @Published var gpuBoostAutoPower: Bool = true
+    @Published var gpuBoostBusy: Bool = false
 
     // Preferences
     @Published var appearance: AppAppearance = .system
@@ -156,6 +160,9 @@ final class ZfanStore: ObservableObject {
     private var lastAppliedCurvePct: Int = -1
     private var batteryDebounceCount: Int = 0
     private var acDebounceCount: Int = 0
+    private var boostBatteryTicks: Int = 0
+    private var boostACTicks: Int = 0
+    private var lastBoostAutoSourceAC: Bool? = nil
     private var telemetryTickCount: Int = 0
     private var isRestoring = false
 
@@ -170,7 +177,7 @@ final class ZfanStore: ObservableObject {
                 self?.recentLogs = entries
             }
         }
-        ZfanLogger.shared.info("App", "Zfan 3.0.0 initialized (PID \(ProcessInfo.processInfo.processIdentifier))")
+        ZfanLogger.shared.info("App", "Zfan 3.0.1 initialized (PID \(ProcessInfo.processInfo.processIdentifier))")
     }
 
     // MARK: Computed Helpers
@@ -284,6 +291,10 @@ final class ZfanStore: ObservableObject {
 
     private func handleSnapshot(_ s: TelemetrySnapshot) {
         snap = s
+        gpuBoostAvailable = s.gpuBoostAvailable
+        if !gpuBoostBusy {
+            gpuBoostOn = s.gpuBoostOn
+        }
         if s.ecOK {
             appendHistory(&cpuTempHistory, Double(s.cpuTemp))
             appendHistory(&gpuTempHistory, Double(s.gpuTemp))
@@ -338,6 +349,29 @@ final class ZfanStore: ObservableObject {
                     ZfanLogger.shared.info("Battery", "AC restored -> re-applying user performance profile")
                     applyPerformanceToHardware()
                     showToast("已接通电源，恢复性能设定")
+                }
+            }
+        }
+
+        // Automatic AC/Battery GPU Boost switching (2-tick hysteresis; respects manual toggles until power source changes)
+        if gpuBoostAvailable && gpuBoostAutoPower && !gpuBoostBusy {
+            if s.onAC {
+                boostBatteryTicks = 0
+                boostACTicks += 1
+                if lastBoostAutoSourceAC != true && boostACTicks >= 2 {
+                    lastBoostAutoSourceAC = true
+                    if !s.gpuBoostOn {
+                        setGPUBoost(true, reason: "插电自动开启 GPU 满频")
+                    }
+                }
+            } else {
+                boostACTicks = 0
+                boostBatteryTicks += 1
+                if lastBoostAutoSourceAC != false && boostBatteryTicks >= 2 {
+                    lastBoostAutoSourceAC = false
+                    if s.gpuBoostOn {
+                        setGPUBoost(false, reason: "拔电自动关闭 GPU 满频省电")
+                    }
                 }
             }
         }
@@ -503,6 +537,49 @@ final class ZfanStore: ObservableObject {
         savePreferences()
     }
 
+    func toggleGPUBoost() {
+        setGPUBoost(!gpuBoostOn, reason: nil)
+    }
+
+    func setGPUBoost(_ enable: Bool, reason: String? = nil) {
+        guard gpuBoostAvailable else {
+            showToast("未检测到 NullMoth GPU boost 守护")
+            return
+        }
+        gpuBoostBusy = true
+        gpuBoostOn = enable
+        HardwareBridge.shared.setGPUBoostAsync(enable) { [weak self] ok, actualOn in
+            guard let self = self else { return }
+            self.gpuBoostBusy = false
+            self.gpuBoostOn = actualOn
+            if ok {
+                self.showToast(reason ?? (actualOn ? "GPU 满频已开启（2 秒内生效）" : "GPU 满频已关闭（恢复节能）"))
+            } else {
+                self.showToast("切换 GPU 满频失败，请检查免密助手权限")
+            }
+        }
+    }
+
+    func setGPUBoostAutoPower(_ enabled: Bool) {
+        gpuBoostAutoPower = enabled
+        defaults.set(enabled, forKey: "zfan3_gpuboost_auto")
+        lastBoostAutoSourceAC = nil
+        boostACTicks = 0
+        boostBatteryTicks = 0
+        ZfanLogger.shared.info("GPUBoost", "Auto AC/battery switching \(enabled ? "enabled" : "disabled")")
+        if enabled && gpuBoostAvailable {
+            let want = snap.onAC
+            lastBoostAutoSourceAC = want
+            if want != gpuBoostOn {
+                setGPUBoost(want, reason: want ? "已联动电源：插电开启 GPU 满频" : "已联动电源：拔电关闭 GPU 满频")
+            } else {
+                showToast("已开启电源自动联动 GPU 满频")
+            }
+        } else {
+            showToast("已关闭电源自动联动 GPU 满频")
+        }
+    }
+
     func setAppearance(_ mode: AppAppearance) {
         appearance = mode
         defaults.set(mode.rawValue, forKey: "appearanceMode")
@@ -550,7 +627,7 @@ final class ZfanStore: ObservableObject {
             runSelfCheck()
             return
         }
-        var lines = ["Zfan 3.0.0 环境自检报告 (\(ZfanLogger.lineTimeFormatter.string(from: Date())))"]
+        var lines = ["Zfan 3.0.1 环境自检报告 (\(ZfanLogger.lineTimeFormatter.string(from: Date())))"]
         for it in selfCheckItems {
             let icon = it.status == .pass ? "✅" : (it.status == .warn ? "⚠️" : "❌")
             lines.append("\(icon) \(it.title)：\(it.detail)")
@@ -775,6 +852,9 @@ final class ZfanStore: ObservableObject {
 
         if defaults.object(forKey: "batteryAuto") != nil {
             batteryAutoEco = defaults.bool(forKey: "batteryAuto")
+        }
+        if defaults.object(forKey: "zfan3_gpuboost_auto") != nil {
+            gpuBoostAutoPower = defaults.bool(forKey: "zfan3_gpuboost_auto")
         }
         if let ap = defaults.string(forKey: "appearanceMode"), let m = AppAppearance(rawValue: ap) {
             appearance = m

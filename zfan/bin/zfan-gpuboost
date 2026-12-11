@@ -1,0 +1,36 @@
+#!/bin/bash
+# Scoped root helper for Zfan to query/toggle NullMoth GPU boost without password prompts.
+# Only allows: on | off | status
+set -euo pipefail
+
+DAEMON_SH="/Library/NullMoth/boost_daemon.sh"
+CONF="/Library/NullMoth/gpuboost"
+
+cmd="${1:-status}"
+case "$cmd" in
+  on)
+    [ -x "$DAEMON_SH" ] || { echo "not_installed"; exit 1; }
+    /bin/bash "$DAEMON_SH" set on >/dev/null
+    echo "on"
+    ;;
+  off)
+    [ -x "$DAEMON_SH" ] || { echo "not_installed"; exit 1; }
+    /bin/bash "$DAEMON_SH" set off >/dev/null
+    echo "off"
+    ;;
+  status)
+    if [ ! -f "$CONF" ] || [ ! -x "$DAEMON_SH" ]; then
+      echo "not_installed"
+      exit 0
+    fi
+    if grep -q '^gpuboost=1$' "$CONF" 2>/dev/null; then
+      echo "on"
+    else
+      echo "off"
+    fi
+    ;;
+  *)
+    echo "Usage: $0 {on|off|status}" >&2
+    exit 2
+    ;;
+esac
