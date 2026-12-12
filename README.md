@@ -84,7 +84,7 @@ Hackintosh-OMEN-8f06/
 ## 4. Essential Pitfalls Quick Reference
 
 1. **Do NOT in-place upgrade macOS 15 → 26**: Always create a fresh APFS volume and clean-install macOS 26.7.3 (see [docs/INSTALL-GUIDE-8F06.md](docs/INSTALL-GUIDE-8F06.md) Section 1).
-2. **240Hz stutter / Electron flicker / Blender crash**: Keep stock `/Library/GPUBundles/nvmtl/nvrm610.conf` (no `NVMTL_TILE_SHADING=1` or sync flags), do **not** enable `nvfbvrr=1` on the built-in eDP panel, run `sudo bash tools/display-hidpi/install.sh`, and use Zfan's `nvmtl-boost` toggle for Stage Manager smoothness.
+2. **240Hz stutter / Electron flicker / Blender crash**: Keep stock `/Library/GPUBundles/nvmtl/nvrm610.conf` (no `NVMTL_TILE_SHADING=1` or sync flags), do **not** enable `nvfbvrr=1` on the built-in eDP panel, run `sudo bash tools/display-hidpi/install.sh`, and use Zfan's `nvmtl-boost` toggle for Stage Manager smoothness. Full breakdown: **[docs/DISPLAY-SMOOTHNESS-240HZ.md](docs/DISPLAY-SMOOTHNESS-240HZ.md)**.
 3. **Reboot on shutdown with USB attached**: ACPI `_PTS` is not called by macOS on board 8F06; v2.0.0 includes `S5UsbKill.kext` (IOKit PM tree hook) to fix it cleanly.
 4. **Bluetooth `Address: NULL`**: Enforce load order `WTLWireless` → `Native` → `Bt` → `BlueToolFixup` → `LegionBtFix` → `BtLeDlFix` → `BtRpaFix` with exact 14-byte zero `bluetoothInternalControllerInfo` in NVRAM.
 5. **Silent mic in Chrome / Zoom / WeChat**: Grant TCC permission via `1401 → Tools → Microphone and camera → Allow an app...`.
@@ -154,7 +154,7 @@ v2.0.0 **彻底从零重构了 Windows 与 macOS 双端安装及完善程序**�
 ## 三、关键避坑速查（必看）
 
 1. **不要从 macOS 15 原地升级到 26**：保留原卷并新建 APFS 卷全新安装 26.7.3，详见 [`docs/INSTALL-GUIDE-8F06.md`](docs/INSTALL-GUIDE-8F06.md) 第一节。
-2. **240Hz 掉帧 / Electron 闪烁 / Blender 闪退**：保持 `/Library/GPUBundles/nvmtl/nvrm610.conf` 默认干净配置（不开启 `NVMTL_TILE_SHADING=1` 或同步锁帧项），不在 `boot-args` 开 `nvfbvrr=1`，运行 `sudo bash tools/display-hidpi/install.sh` 并在 Zfan 开启 `nvmtl-boost` 电源联动。
+2. **240Hz 掉帧 / Electron 闪烁 / Blender 闪退**：保持 `/Library/GPUBundles/nvmtl/nvrm610.conf` 默认干净配置（不开启 `NVMTL_TILE_SHADING=1` 或同步锁帧项），不在 `boot-args` 开 `nvfbvrr=1`，运行 `sudo bash tools/display-hidpi/install.sh` 并在 Zfan 开启 `nvmtl-boost` 电源联动。完整排障指南见 **[docs/DISPLAY-SMOOTHNESS-240HZ.md](docs/DISPLAY-SMOOTHNESS-240HZ.md)**。
 3. **接 USB 关机变重启**：8F06 上 macOS 不调用 ACPI `_PTS`，v2.0.0 默认集成 `S5UsbKill.kext` 彻底根治。
 4. **蓝牙 `Address: NULL`**：严格保持 `WTLWireless` → `Native` → `Bt` → `BlueToolFixup` → `LegionBtFix` → `BtLeDlFix` → `BtRpaFix` 顺序，NVRAM `bluetoothInternalControllerInfo` 精确 14 字节零值。
 5. **第三方 App 录内置麦无声**：在 `1401 → Tools → Microphone and camera → Allow an app...` 授予 TCC 麦克风权限。
