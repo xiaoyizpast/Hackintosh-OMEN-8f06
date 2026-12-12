@@ -358,9 +358,14 @@ fix_common_issues() {
     echo "  [OK] $nvconf 无需清理"
   fi
 
-  # 3. 关闭 Dock 放大防止 240Hz HiDPI 掉帧
-  defaults write com.apple.dock magnification -bool false
-  killall Dock 2>/dev/null || true
+  # 3. 关闭 Dock 放大防止 240Hz HiDPI 掉帧（作用于实际登录用户）
+  if [ -n "${SUDO_USER:-}" ] && [ "$(id -u)" -eq 0 ]; then
+    sudo -u "$SUDO_USER" defaults write com.apple.dock magnification -bool false 2>/dev/null || true
+    sudo -u "$SUDO_USER" killall Dock 2>/dev/null || true
+  else
+    defaults write com.apple.dock magnification -bool false 2>/dev/null || true
+    killall Dock 2>/dev/null || true
+  fi
   echo "  [OK] 已关闭 Dock 放大动画（消除高刷 HiDPI 掉帧）"
 
   # 4. 重载 CoreAudio（麦克风/声音生效）
@@ -457,7 +462,11 @@ install_module_by_name() {
       ;;
     *"连续互通相机"*)
       echo "==> 安装连续互通相机特效与无线桌上视角垫片 (Game-5040)..."
-      run_root bash "$REPO_ROOT/drivers/continuity-camera-caps/src/install.sh"
+      if [ -n "${SUDO_USER:-}" ] && [ "$(id -u)" -eq 0 ]; then
+        sudo -u "$SUDO_USER" -H bash "$REPO_ROOT/drivers/continuity-camera-caps/src/install.sh"
+      else
+        bash "$REPO_ROOT/drivers/continuity-camera-caps/src/install.sh"
+      fi
       ;;
     *"扬声器 10 段 EQ"*)
       echo "==> 安装扬声器 10 段系统级均衡器 (xiaoyizpast)..."
@@ -478,7 +487,11 @@ run_one_click_full() {
   run_root bash "$REPO_ROOT/zfan/setup.sh"
   run_root bash "$REPO_ROOT/tools/display-hidpi/install.sh"
   run_root bash "$REPO_ROOT/tools/brightness/install.sh"
-  run_root bash "$REPO_ROOT/drivers/continuity-camera-caps/src/install.sh"
+  if [ -n "${SUDO_USER:-}" ] && [ "$(id -u)" -eq 0 ]; then
+    sudo -u "$SUDO_USER" -H bash "$REPO_ROOT/drivers/continuity-camera-caps/src/install.sh"
+  else
+    bash "$REPO_ROOT/drivers/continuity-camera-caps/src/install.sh"
+  fi
   fix_common_issues
   run_health_check
 }
@@ -540,7 +553,13 @@ case "${1:-}" in
         zfan)        run_root bash "$REPO_ROOT/zfan/setup.sh" ;;
         hidpi)       run_root bash "$REPO_ROOT/tools/display-hidpi/install.sh" ;;
         brightness)  run_root bash "$REPO_ROOT/tools/brightness/install.sh" ;;
-        cam-caps)    run_root bash "$REPO_ROOT/drivers/continuity-camera-caps/src/install.sh" ;;
+        cam-caps)
+          if [ -n "${SUDO_USER:-}" ] && [ "$(id -u)" -eq 0 ]; then
+            sudo -u "$SUDO_USER" -H bash "$REPO_ROOT/drivers/continuity-camera-caps/src/install.sh"
+          else
+            bash "$REPO_ROOT/drivers/continuity-camera-caps/src/install.sh"
+          fi
+          ;;
         audio-eq)    run_root bash "$REPO_ROOT/audio/install.sh" ;;
         fix-common)  fix_common_issues ;;
         verbose)     run_root bash "$REPO_ROOT/tools/boot-verbose/boot-verbose.sh" ;;
