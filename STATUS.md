@@ -1,3 +1,46 @@
+[English](#english) · [简体中文](#简体中文)
+
+<a id="english"></a>
+
+# HP OMEN 16 (8F06) Current Status & Roadmap (v2.0.0)
+
+- **Verified OS**: macOS **26.7.3 Tahoe (`25G342`)** / Darwin `25.6.0`
+- **Bootloader**: OpenCore **1.0.9**
+- **GPU Driver**: NullMoth NVIDIA **3.4.1** (Metal 4)
+- **Verified GPUs**: RTX 5060 Laptop (`@xiaoyizpast`) & RTX 5070 Laptop (`@Game-5040`)
+
+## Verified & Working on Both Machines
+
+- [x] **Boot & Multi-boot**: OpenCore 1.0.9, Windows dual-boot (incl. HP 8F06 `bootmgfw` safe shim), Ubuntu triple-boot (`OpenLinuxBoot` + `Ext4Dxe`)
+- [x] **Display & 240Hz HiDPI**: NullMoth 3.4.1 Metal 4 + built-in `2560×1600@240Hz` + Apple Retina HiDPI (`1440×900`..`2048×1280` @ 240Hz) + Dock/Stage Manager/Electron flicker fixes
+- [x] **Hardware Backlight & Persistence**: `nvrmacpibl=1` + `BrightnessKeys` + `tools/brightness/` LaunchDaemon
+- [x] **Networking & Full Continuity Suite**: `WTLWireless 0.15.5` + AWDL (PR #17) + `BlueToolFixup` + `LegionBtFix` + `BtLeDlFix` + `BtRpaFix` + `continuity-camera-caps`
+  - Bidirectional AirDrop (30–45 MB/s), Universal Control, Apple Watch Unlock, Wired/Wireless Sidecar (50–58 fps), Continuity Camera effects & Wireless Desk View, iPhone 5 GHz hotspot
+- [x] **Built-in Dual Mic & Siri**: `ACPCapture.kext` + `ACPMicPlugin.driver` (`@Game-5040/acp6x-pdm-macos`)
+- [x] **Speaker Output & System EQ**: `NMXAudio` + optional BlackHole 2ch + CamillaDSP 10-band EQ
+- [x] **Thermal, Frequency Cap, Power Limit & Telemetry**: **Zfan 3.1.1** + `ECFanPMIO.kext` (CPPC `MSR 0xC00102B3`, EC `0x37/0x38`, rootless NVRM RTX 50 clocks/P-State, battery total power, `nvmtl-boost` auto-switch, 0.0% idle CPU)
+- [x] **GPU Temp SMC**: `GPUTemp.kext` (Blackwell THERM → `TG0D`/`TG0P`)
+- [x] **Shutdown with USB Attached**: `S5UsbKill.kext` (IOKit PM tree `systemWillShutdown` hook)
+- [x] **Battery & AC Adapter Status**: `ECEnabler` + `SMCBatteryManager` + `SSDT-AC.aml`
+- [x] **Real CPU Name**: About This Mac displays `AMD Ryzen 9 9955HX`
+- [x] **Turnkey GUI Installers**: Rebuilt `installer/windows/安装与制作EFI（双击运行）.bat` & `installer/macos/一键部署与系统完善（双击运行）.command` + single manifest `tools/kexts.json` (legacy `tools/*/get-efi.*` deprecated)
+
+## Roadmap
+
+- [ ] Harden `ECFanPMIO.kext` with 30s heartbeat watchdog, `systemWillShutdown` auto-fan/CPPC reset, and `ec_read_stable` temperature filtering (per `docs/Zfan复用评估.md`)
+- [ ] Track upstream `WTLWireless` PR #17 merge into mainline releases for out-of-the-box AWDL binaries
+- [ ] Track future NullMoth releases for H.264 HW decode and default glass icon rendering fixes
+
+## Hardware / Architectural Limitations
+
+- **S3 Sleep**: HP 8F06 firmware only declares Modern Standby (S0ix); no hardware S3.
+- **AMD 9955HX iGPU / Hybrid Output**: No production RDNA2 iGPU driver on macOS; keep BIOS MUX set to Discrete.
+- **Standalone GPU Wattage & AC Wall Total Power**: NullMoth 3.4.1 does not compile `PMGR_PWR_MONITOR_GET_STATUS` (`0x20802607`), and board 8F06 EC lacks an AC wall-input current sensor (battery mode provides accurate `V × |A|` total system power).
+
+---
+
+<a id="简体中文"></a>
+
 # HP OMEN 16 (8F06) 当前进展与路线图（v2.0.0）
 
 - **最新验证系统**：macOS **26.7.3 Tahoe（25G342）** / Darwin 25.6.0

@@ -1,3 +1,52 @@
+[English](#english) · [简体中文](#简体中文)
+
+<a id="english"></a>
+
+# Backlight Brightness Persistence (NVIDIA Laptop Panel)
+
+Third-party NVIDIA drivers on macOS do **not** persist backlight brightness across reboots or display sleep, causing the panel to jump back to 100% brightness. This two-stage tool solves it with < 0.1% CPU overhead:
+
+```text
+daemon  brightness-early   At boot (pre-login)   Writes linear-brightness (IOKit)       -> Panel dims immediately
+agent   brightness-watch   Login + every 0.3s    Writes DisplayServices (private API)   -> Slider stays in sync
+                                                 Re-applies after display wake          -> Prevents jump to 100%
+                                                 Saves user adjustments                 -> Never overrides manual changes
+```
+
+## Why Two APIs Are Needed
+
+| Interface | Behavior |
+|---|---|
+| `IODisplayParameters.brightness` | No effect on panel (slider placeholder only) |
+| `IODisplayParameters.linear-brightness` | **Actually drives the panel**, works before login, but does not move the UI slider |
+| `DisplayServicesSetBrightness` | Moves both panel and Control Center slider, but requires an active GUI session |
+
+## Files & Installation
+
+- `bl.c` / `blp.c`: IOKit `linear-brightness` reader/writer
+- `ds.c`: `DisplayServices` reader/writer (`ds` reads, `ds 0.4` sets 40%)
+- `brightness-early.sh`: Stage 1 pre-login boot restore
+- `bw.c`: Resident zero-fork C watchdog (0.3s poll, < 0.1% CPU)
+- `com.local.brightness-*.plist` & `install.sh`: Daemon + Agent installer
+
+```bash
+sudo bash tools/brightness/install.sh   # Auto-compiles with clang if binaries are missing
+```
+
+## Verification & Key Pitfalls
+
+```bash
+/usr/local/bin/ds 0.4                   # Set 40% (panel + slider)
+cat /Users/Shared/brightness.level      # Inspect saved level
+```
+
+- `/Users/Shared/brightness.*` must be owned by the logged-in user (never root) and non-empty.
+- Detects both display-only sleep (`IODisplayWrangler` `CurrentPowerState` 4 → 1 → 4) and full sleep (clock jump > 2s), re-applying brightness for 5 seconds after wake to beat late driver resets.
+
+---
+
+<a id="简体中文"></a>
+
 # 亮度持久化（NVIDIA 笔记本面板）
 
 macOS 上第三方显卡驱动**不保存**背光亮度，重启后回到最亮。这套工具分两段解决：
@@ -43,17 +92,13 @@ sudo bash install.sh          # 缺少二进制时会自动用 clang 编译
 看门狗是常驻 C 进程，**每 0.3 秒一次函数调用，零 fork**，CPU 占用 < 0.1%。
 （早期的 shell 版每次循环要 fork `date`/`ioreg`/`cat`/`tr`/`ds`，约 17 次/秒，占用 2–8% 单核。）
 
-## 使用
+## 使用与验证
 
 ```bash
 /usr/local/bin/ds 0.4            # 设 40%（面板 + 滑块同步）
 /usr/local/bin/brightness-save.sh
 cat /Users/Shared/brightness.level
-```
 
-## 验证
-
-```bash
 # 阶段 1：模拟开机时的最亮状态
 /usr/local/bin/ds 1.0
 sudo /usr/local/bin/brightness-early.sh

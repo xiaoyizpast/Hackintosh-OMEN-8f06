@@ -1,6 +1,61 @@
+[English](#english) · [简体中文](#简体中文)
+
+<a id="english"></a>
+
+# HP OMEN 16 (8F06) Driver Manifest & Load Order (v2.0.0)
+
+All drivers are managed by the single-source manifest [`tools/kexts.json`](tools/kexts.json) and fetched directly from their official upstream releases by [`installer/`](installer/README.md) or `./fetch-kexts.sh`. **`boards/8F06/EFI/OC/Kexts/` stays intentionally empty** (no GPL or proprietary binaries redistributed).
+
+See **[CREDITS.md](CREDITS.md)** for full authorship and upstream repository links.
+
+## 1. Strict OpenCore `Kernel → Add` Load Order (macOS 26.7.3)
+
+| # | Kext | Purpose | Notes / Dependencies |
+|---:|---|---|---|
+| 1 | `Lilu.kext` | Core kernel patcher | **Must load first** |
+| 2 | `AMFIPass.kext` | AMFI compatibility (`MinKernel 20.0.0`) | Pair with `-amfipassbeta` |
+| 3 | `AppleMCEReporterDisabler.kext` | Disables Intel MCE (required on AMD) | Info.plist only (no binary) |
+| 4 | `BrightnessKeys.kext` | ACPI brightness hotkeys | Pair with `nvrmacpibl=1` |
+| 5 | `ECEnabler.kext` | Multi-byte EC field reads | Required for battery telemetry |
+| 6 | `NVMeFix.kext` | NVMe power management | `MinKernel 18.0.0` |
+| 7 | `RealtekRTL8111.kext` | Gigabit Ethernet | `v3.0.0+` |
+| 8 | `RestrictEvents.kext` | Real CPU name & OTA compatibility | Pair with `revpatch=sbvmm,cpuname`, `revcpu=1` |
+| 9 | `VirtualSMC.kext` | SMC emulation core | Must precede all SMC plugins |
+| 10 | `SMCBatteryManager.kext` | Battery level & status | Pair with `SSDT-AC.aml` |
+| 11 | `GPUTemp.kext` | RTX 50 Blackwell GPU temp → SMC `TG0D/TG0P` | Game-5040 (MIT), `MinKernel 25.0.0` |
+| 12 | `USBToolBox.kext` + `UTBDefault.kext` | USB port map | Replace `UTBDefault` with your mapped `UTBMap.kext` |
+| 13 | `VoodooI2C.kext` (with plugins) + `VoodooI2CHID.kext` | Synaptics `SYNA3533` I2C trackpad | Requires `-vi2c-force-polling` |
+| 14 | `VoodooPS2Controller.kext` | Built-in keyboard (**disable its `VoodooInput`**) | Prevents conflict with VoodooI2C's `VoodooInput` |
+| 15 | `WhateverGreen.kext` | General graphics patches | — |
+| 16 | `WTLWireless.kext` → `WTLWirelessNative.kext` → `WTLWirelessBt.kext` | MT7925 Wi-Fi + native menu + BT firmware | **Main bundle must precede both plugins**; requires `mtkfe=native mtknativeif=1` |
+| 17 | `BlueToolFixup.kext` | BrcmPatchRAM Bluetooth base | **Must load before the 3 BT patch kexts below** |
+| 18 | `LegionBtFix.kext` → `BtLeDlFix.kext` → `BtRpaFix.kext` | MT7925 BT & Continuity BLE/RPA fixes | Enables AirDrop, Handoff & Apple Watch Unlock |
+| 19 | `ACPCapture.kext` | AMD ACP6x PDM built-in dual mic | Game-5040 (MIT); pair with `mic/install.sh` HAL plugin |
+| 20 | `S5UsbKill.kext` | Fixes reboot-on-shutdown with USB attached | Game-5040 (MIT), IOKit PM tree hook |
+| 21 | `ECFanPMIO.kext` | HP 8F06 EC fan / power limit / CPPC cap | xiaoyizpast (MIT); pair with Zfan 3.1.1 |
+| (opt) | `HoRNDIS.kext` | Android USB tethering | Disabled by default (`Enabled: false`) |
+
+> `SMCLightSensor.kext` has been removed (board 8F06 has no ambient light sensor hardware; 0 instances).
+
+## 2. Userspace & Out-of-EFI Components
+
+| Component | Installation | Purpose |
+|---|---|---|
+| **NullMoth NVIDIA 3.4.1** | [nullmoth/1401](https://github.com/nullmoth/1401) | RTX 5060/5070 Metal 4 acceleration, `NMXAudio`, optional `nvmtl-boost` |
+| **`ACPMicPlugin.driver`** | `sudo bash mic/install.sh` | CoreAudio HAL built-in dual mic plugin (incl. Siri `'imic'`) |
+| **Zfan 3.1.1** | Releases DMG or `sudo bash zfan/setup.sh` | Fan / CPPC / EC PL / rootless NVRM GPU telemetry / GPU Boost |
+| **240Hz HiDPI Display Override** | `sudo bash tools/display-hidpi/install.sh` | Unlocks `1440×900`..`2048×1280` @ 240Hz Retina scaling |
+| **Backlight Persistence** | `sudo bash tools/brightness/install.sh` | LaunchDaemon saving & restoring panel brightness across reboots |
+| **Continuity Camera Caps** | `sudo bash drivers/continuity-camera-caps/src/install.sh` | Unlocks video effects & wireless Desk View |
+| **10-Band Speaker EQ** | `sudo bash audio/install.sh` | BlackHole 2ch + CamillaDSP 10-band EQ |
+
+---
+
+<a id="简体中文"></a>
+
 # HP OMEN 16 (8F06) 驱动清单与加载顺序说明（v2.0.0）
 
-所有驱动由统一清单 [`tools/kexts.json`](tools/kexts.json) 管理，通过 `./fetch-kexts.sh` 或 [`installer/`](installer/README.md) 图形向导直接从各项目官方源拉取，**本仓库 `boards/8F06/EFI/OC/Kexts/` 保持为空**（不分发 GPL 或闭源二进制）。
+所有驱动由统一清单 [`tools/kexts.json`](tools/kexts.json) 管理，通过 [`installer/`](installer/README.md) 图形向导或 `./fetch-kexts.sh` 直接从各项目官方源拉取，**本仓库 `boards/8F06/EFI/OC/Kexts/` 保持为空**（不分发 GPL 或闭源二进制）。
 
 完整原作者署名与上游仓库链接见 **[CREDITS.md](CREDITS.md)**。
 

@@ -1,3 +1,450 @@
+[English](#english) · [简体中文](#简体中文)
+
+<a id="english"></a>
+
+# Fan Control & CPU Scheduling · Delivery Documentation
+
+> Machine: HP OMEN (board `103c:8f06`, Ryzen 9 9955HX) · macOS 26
+> Generated: 2026-12-09 18:40 · Last Updated: 2026-12-10 22:10 · Author: Local measurements + upstream Zfan (MIT)
+> Status: **Fan curve, CPU frequency cap, AC/battery auto-switching, SSDT-AC, and cross-OS shutdown cleanup (kext 0.2.7) are all deployed**; power limits and SMC fan keys see §9 & §14
+
+---
+
+## 0. One-Sentence Summary
+
+Using a Zfan-forked `ECFanPMIO.kext` + two userspace daemons + one menu bar App, four things are working end-to-end:
+
+1. **Fans**: EC manual mode (`0x62=0x0E`) + target speed (`0x34/0x35`), driven by a userspace fan-curve daemon keyed on CPU temperature with EMA smoothing, step-up/down confirmation, lease watchdog, and 0 RPM fallback;
+2. **CPU frequency cap**: AMD CPPC `MSR 0xC00102B3` all-core clamping; measured 30–33 W under 8-thread load at `MaxPerf=105` (3.0 GHz), with four tiers `76/115/135/226` ≈ 2.18 / 3.30 / 3.87 GHz / uncapped;
+3. **Power state**: automatic switch between performance/eco profiles within 1–10 s of AC plug/unplug, plus fixed the legacy `SSDT-AC` in the original EFI that caused slow unplug status updates;
+4. **Cross-OS**: kernel shutdown/reboot hook clears the EC manual bit and resets CPPC when leaving macOS, so fan auto mode works normally upon booting into Windows (0.2.5–0.2.7, verified 2026-12-10).
+
+---
+
+## 1. Background & Objectives
+
+Derived from `docs/风扇与CPU调度-技术要求.md`:
+
+- Stock fan curve is overly conservative, causing temperature spikes and loud noise during builds and heavy workloads;
+- Goal: "quiet at low temperatures, able to hold down high loads", plus automatic CPU power/frequency switching by AC/battery power source;
+- Safety floor: never alter voltages, never touch P-State tables, never invoke WMI/SMI, and keep one-command rollback on any anomaly.
+
+In this machine's DSDT, `FAN0` is an empty stub (no `_HID`, no `_FST`), and SMC fan keys are not implemented, so the final design uses **direct EC writes** (see §11 Decision Log).
+
+---
+
+## 2. Environment
+
+| Item | Value |
+|---|---|
+| Model | HP OMEN 8F06 (`103c:8f06`) |
+| CPU | AMD Ryzen 9 9955HX (Zen 5, CPPC available) |
+| macOS | 26.x (Darwin 25), OpenCore |
+| Build toolchain | Xcode 26.1.1 / CLT, `MacKernelSDK` (present locally) |
+| Key kext | `ECFanPMIO.kext 0.2.7` (fork, self-built; includes shutdown hook) |
+| Privileges | `sudo` required for install / EFI edits; any user may read `sysctl` |
+
+---
+
+## 3. Key Findings (Registers & Firmware Behavior)
+
+### 3.1 EC Register Map `[Verified]`
+
+| Address | Meaning | Value / Unit | Status |
+|---|---|---|---|
+| `0x34` / `0x35` | Fan 1/2 target speed | 100 RPM units, `0x32` = 5000 RPM; `0xFF` = return to EC | ✅ Measured |
+| `0x62` | Fan mode | `0x0E` = manual; `0x00` = auto; bit1 is manual bit (`0x06` also has bit1=1) | ✅ Measured |
+| `0x57` | CPU temperature | °C | ✅ |
+| `0xB7` | GPU temperature | °C | ✅ |
+| `0x47` | Secondary temperature (t2) | Always 0 on this machine | ✅ |
+| `0xB0–0xB3` | Fan 1/2 actual speed (low/high bytes) | RPM | ✅ (tracks target closely) |
+| `0x37` / `0x38` | OSPL / OSPT power limits | 1 W, 15–85, `0xFE` = unlimited | ⚠️ Reads 0 initially; write later verified in §14.1 |
+| `0x39` | OFPT (fast PPT) | 1 W | ⚠️ Same as above |
+| `0x40` | AC status | bit0: AC=1 / Battery=0 (reads `0x12` on battery locally) | ✅ |
+| `0x95` | Thermal profile (HPCM) | `0x30` balanced / `0x31` performance | ⚠️ Unused |
+
+**Not found**: `0x63` countdown (P1 measured constant 0; manual bit held for 3 minutes without dropping), `0x2C/0x2D` write entry points (disproved).
+
+### 3.2 AMD CPPC `[Verified]`
+
+| MSR | Purpose |
+|---|---|
+| `0xC00102B0` | CAP1: `lowest / low_nl / nominal / highest` (locally `37 / 45 / 76 / 176–216`, varies with power/profile) |
+| `0xC00102B1` | ENABLE (bit0) |
+| `0xC00102B3` | REQ: `[7:0] MaxPerf`, `[15:8] MinPerf`, `[23:16] DesPerf`, `[31:24] EPP` |
+
+- All-core writes use `mp_rendezvous_no_intrs`, after verifying CPUID `AuthenticAMD` + `X86_FEATURE_CPPC (0x80000008 EBX[27])`;
+- In the linear frequency region `MaxPerf 45–155`, `MHz ≈ MaxPerf × 28.65` (< 0.5% error);
+- Above `MaxPerf > 155`, that formula loses accuracy (`est_max_mhz` is reference-only).
+
+### 3.3 SSDT-AC: Legacy vs Author v2 `[Verified]`
+
+| | Original EFI (Legacy) | Author v2 (Deployed) |
+|---|---|---|
+| Size | 403 B | 260 B |
+| md5 | `5e31651ddddee949aabee1e2a82deee2` | `2e8578ac550bacb0259c54501f564212` |
+| `_PSR` reads | `R400/R820` via `H2RA` window (always 0 in macOS) | **EC RAM `0x40` bit0** |
+| Plug/unplug notify | None | `_Q20` → `Notify(ACAD, 0x80)` |
+| Behavior | Relies on OS polling; delayed UI update | Flips within 1–2 s |
+
+Two matching config patches: `_PSR→XPSR`, `_Q20→XQ20` (already Enabled locally; only the AML was swapped).
+**Evidence**: user confirmed "unplug indicator updates much faster"; `cpuctl.log` shows AC plug/unplug to policy switch in ≤ 10 s.
+
+---
+
+## 4. Architecture
+
+```text
+                 ┌─────────────────────────────┐
+   CPU Temp 0x57 │  ECFanPMIO.kext (0.2.7)     │  EC 0x62/0x34/0x35
+   ─────────────▶│  - EC I/O + IOLock mutex    │──────────────▶ Fans
+                 │  - Double-read / readback   │
+                 │  - sysctl: ecfan/ecfan_set/ │
+                 │    fanhb/cppc/cppc_set/     │
+                 │    ecpl/ecpl_set/...        │
+                 └──────────┬──────────────────┘
+                            │ sysctl
+        ┌───────────────────┼─────────────────────┐
+        ▼                   ▼                     ▼
+  /usr/local/bin/fand  /usr/local/bin/cpuctl  /Applications/CPUctl.app
+  (fan curve, root)    (CPPC policy, root)    (menu bar control, user)
+        │                   │                     │
+   /var/log/fand.log   /var/log/cpuctl.log   ~/Library/LaunchAgents
+   /var/run/fand.lock  /Users/Shared/.cpuctl-mode
+```
+
+### 4.1 Component Responsibilities
+
+| Component | Language / Form | Responsibilities |
+|---|---|---|
+| `ECFanPMIO.kext` | C++ kext | EC access primitives; fan manual/auto; all-core CPPC writes; power-limit R/W; read-only telemetry |
+| `fand` | bash + LaunchDaemon | Polls CPU temp every 5 s, writes `kern.ecfan_set` per curve; 10 s heartbeat lease renewal; EMA smoothing; re-claims manual mode if EC clears the bit |
+| `cpuctl` | bash + LaunchDaemon | Checks power source / temp / mode file every 10 s, switches `kern.cppc_set`; AC → office, battery → eco, ≥ 92 °C → thermal |
+| `CPUctl.app` | Swift / AppKit | Menu bar displays temperature only; widget click opens 420×640 control panel: 4 stat tiles (CPU/GPU/dual-fan/power), Auto↔Manual switch, 4 manual tiers (Silent/Office/Balanced/Turbo), fan Auto / inline temp curve / manual slider, collapsible Advanced section (freq/EPP/power limit), trend chart / self-check / settings; light/dark adaptive; 3-minute floating "Power Curve…" window; option to hide menu bar icon |
+| `install.sh` | bash | Full ESP backup → install kext → patch config → install `fan` CLI; supports `rollback`/`restore` |
+| `fix-ssdt-ac.sh` | bash | Backup → swap SSDT-AC v2 → md5 verify → rollback on failure |
+| `verify.sh` | bash | 120–180 s observation of fan manual bit, RPM, and lease/watchdog; restores auto automatically on EXIT |
+
+---
+
+## 5. Deliverables Inventory
+
+| Path | Description | Status |
+|---|---|---|
+| `tools/fanctl/upstream/kext/ECFanPMIO.kext` | Built kext 0.2.9 (includes 0 RPM / EC cooldown patches) | ✅ Installed in ESP |
+| `tools/fanctl/upstream/kext/ECFanPMIO.cpp` | Source (0.2.7+, with fork patches) | ✅ |
+| `tools/fanctl/upstream/Zfan.app` | Upstream App build artifact, 316,816 B | ✅ Builds cleanly (not installed) |
+| `tools/fanctl/fand.sh` | Fan curve daemon (2 s polling, hot curve reload, EC lockup guard) | ✅ Installed at `/usr/local/bin/fand` |
+| `tools/fanctl/cpuctl.sh` | CPPC policy daemon + AC 55 W / battery 25 W power limit | ✅ Installed at `/usr/local/bin/cpuctl` |
+| `tools/fanctl/app/CPUctl.app` | Menu bar App 3.x (panel / curve / power limit) | ✅ Installed in `/Applications` |
+| `tools/fanctl/install.sh` | kext / config / CLI install & rollback | ✅ |
+| `tools/fanctl/fix-ssdt-ac.sh` | SSDT-AC v2 replacement | ✅ Executed |
+| `tools/fanctl/fand-install.sh` | LaunchDaemon installer for `fand` | ✅ |
+| `tools/fanctl/cpuctl-install.sh` | LaunchDaemon installer for `cpuctl` | ✅ |
+| `tools/fanctl/app/autostart.sh` | Login autostart for `CPUctl` | ✅ |
+| `tools/fanctl/verify.sh` | Manual fan observation & acceptance test | ✅ |
+| `tools/fanctl/FORK.md` | Diffs vs upstream & lease semantics | ✅ |
+| `tools/ecprobe/` | Read-only probe (unused; Zfan fork superseded P1) | Standby |
+| `docs/风扇与CPU调度-实施计划.md` | Research / phased plan (updated with actuals) | ✅ |
+| `docs/风扇与CPU调度-技术要求.md` | Original requirements & safety boundaries | ✅ |
+| `docs/Zfan复用评估.md` | Upstream audit | ✅ |
+| This document | Delivery & operations manual | ✅ |
+
+**ESP backup**: `~/EFI-Backups/20261209-173236-8791` (695 files / 441 MB, with md5 manifest)
+**SSDT backup**: `~/EFI-Backups/ssdt-ac-20261209-181439-10856/SSDT-AC.aml.orig`
+
+---
+
+## 6. Deployment & Rollback
+
+### 6.1 Fresh Deployment Order
+
+```bash
+# 1) kext + config + fan CLI (the only step requiring a reboot)
+sudo bash tools/fanctl/install.sh install
+sudo reboot
+
+# 2) Fan curve daemon
+sudo bash tools/fanctl/fand-install.sh install
+
+# 3) CPU policy daemon
+sudo bash tools/fanctl/cpuctl-install.sh install
+
+# 4) Menu bar App + login autostart
+sudo cp -R tools/fanctl/app/CPUctl.app /Applications/
+bash tools/fanctl/app/autostart.sh install
+
+# 5) Optional: SSDT-AC v2 (affects power indicator only; requires reboot)
+sudo bash tools/fanctl/fix-ssdt-ac.sh apply
+sudo reboot
+```
+
+### 6.2 Rollback
+
+```bash
+sudo bash tools/fanctl/install.sh rollback     # restore config + remove kext + remove fan CLI
+sudo bash tools/fanctl/fand-install.sh remove
+sudo bash tools/fanctl/cpuctl-install.sh remove
+bash tools/fanctl/app/autostart.sh remove
+sudo bash tools/fanctl/fix-ssdt-ac.sh rollback # restore original SSDT-AC
+# Disaster recovery: install.sh restore <backup_dir> (--delete full restore)
+```
+
+### 6.3 Safety Design
+
+- At boot, the kext **neither touches the EC nor writes MSRs** — it acts only on explicit sysctl writes;
+- Fan percentage hard-capped at 90%, `0x34/0x35` hard-capped at 50 (5000 RPM);
+- Heartbeat lease reverts to auto after 30 s without renewal; 15 s continuous 0 RPM in manual mode also reverts to auto;
+- Never writes `0xC0010064` (P-State) or voltages; SMU manages voltage automatically under CPPC;
+- EC transactions use `IOLock` mutex + IBF/OBF timeouts + double-read consistency + post-write readback.
+
+---
+
+## 7. Verification Log (Measured)
+
+| Time | Item | Result |
+|---|---|---|
+| 17:36 | Full ESP backup | 695 files / 441 MB, md5 verified |
+| 17:42 | Kext load | `kern.ecfan` / `kern.fanhb` present, `err=0` |
+| 17:42 | Manual fan | `fan 55` → `ctrl=0x0e srp=30 fan1≈2998` (target 3000, no overshoot) |
+| 17:42 | Restore auto | `fan auto` → `ctrl=0x00 srp=255` |
+| 17:45 | 180 s stability | Manual bit held, RPM steady, `0x63=0` (no countdown) |
+| 17:45 | Lease watchdog | Single `kern.fanhb=1` then stopped writing → auto restored after 30 s |
+| 18:15 | Reboot autostart | `fand` / `cpuctl` / `CPUctl` all started; battery → eco 2.18 GHz, AC → office 3.30 GHz (≤ 10 s) |
+| 18:17 | SSDT-AC v2 | User confirmed faster unplug status; `0x40` matches author definition |
+| 18:21–18:24 | `fand` fixes | EMA smoothing; after forced `auto`, re-claimed 45% within 5 s; `TERM` exits in ≤ 1 s |
+| 18:25 | `fand` reinstall | `/usr/local/bin/fand` 6,043 B, new logic active |
+| 18:29 | Battery policy | `cpuctl.log`: `set max=76 epp=255` → 2.18 GHz |
+| 19:05 | AC-plug fan spike root cause | `fand.log`: `cpu=242C(ema=98) -> 90%`; dirty EC read `0x57=0xF2` triggered instant 90%, fan1 hit 4889 RPM; added 5–110 °C filter + kext double-read |
+
+CPU frequency-cap measurements (earlier calibration): 8 threads drew 30–33 W at `MaxPerf=105` vs > 50 W uncapped under the same load. Four tier caps `76/115/135/226` correspond to ~2.18 / 3.30 / 3.87 GHz / uncapped.
+
+---
+
+## 8. Operations Manual
+
+### 8.1 Check Status
+
+```bash
+sysctl -n kern.ecfan     # fan1/fan2/cpu/gpu/ctrl/srp/manual
+sysctl -n kern.cppc      # en/lowest/nominal/highest/min/max/epp
+cat /Users/Shared/.cpuctl-mode   # auto|eco|office|balanced|full|off
+pmset -g batt | head -1
+tail -n 20 /var/log/fand.log
+tail -n 20 /var/log/cpuctl.log
+```
+
+### 8.2 Manual Controls
+
+```bash
+fan status | fan 70 | fan max | fan auto      # fan (one-shot CLI, sticky)
+cpuctl eco | cpuctl office | cpuctl balanced | cpuctl full | cpuctl auto
+cpuctl status
+```
+
+> While `fand` is running, a manual `fan auto` will be re-claimed by the curve daemon within 5 s; to hand control back to the EC permanently:
+> `sudo bash tools/fanctl/fand-install.sh remove`.
+
+### 8.3 Common Issues
+
+| Symptom | Likely Cause | Action |
+|---|---|---|
+| `kern.ecfan: No such file` | Kext not loaded | `kmutil showloaded \| grep ECFan`; check config `Kernel→Add` and `Enabled` |
+| `err≠0` in `kern.ecfan` | EC busy / port contention | Stop App/`fand` and retry; inspect registers with `kern.ecdump0` |
+| `manual=0` even after setting speed | EC cleared manual bit (AC event) | Updated `fand` re-claims within 5 s; check log for `重新接管` |
+| Fan hits 0 RPM then recovers | Watchdog triggered auto | Expected safety behavior; check whether EC rejected `0x34/0x35` writes |
+| Slow battery/AC indicator | Legacy SSDT-AC | `fix-ssdt-ac.sh status`, apply + reboot if needed |
+| Daemon fails to start `Bootstrap failed: 5` | Stale instance / plist still loaded | `launchctl bootout system/com.zfan.fand`, then reinstall |
+| Temperature does not drop | Curve tier / airflow | Run `fand --dry-run --once` to inspect calculation; check intake vents |
+
+---
+
+## 9. Known Issues / Not Implemented
+
+| Item | Notes | Impact |
+|---|---|---|
+| `0x63` countdown | P1 measured constant 0; renewal not implemented | If another firmware version has a countdown, `fand`'s re-claim handles it |
+| EC clears manual bit | Observed once (`0x0e→0x08`) on AC plug/unplug; added 5 s re-claim | Mitigated; not reproduced since |
+| Power limit `0x37/0x38` | Verified writable: 25/35/45 W clamp within ±0.5 W; see §14.1 | Enabled (App slider + `cpuctl` auto) |
+| SMC fan keys | Not implemented (`AppleSMC` has no fan keys) | Third-party fan utilities cannot see fans; our stack does not rely on them |
+| `kern.cpufreq` | APERF/MPERF estimate; unreliable readings (seen 3471/5140) | Judge throttling via `kern.cppc max` + `cpupower` + temperature |
+| Subjective curve tuning | Only reaches 90% above 85 °C; heavy loads may still reach 85–90 °C | Raise the 75–84 °C step as needed |
+| Dirty EC temp read | `0x57` occasionally read `0xF2` (242 °C) on AC plug/unplug, triggering `≥92°C → 90%` (~70 s burst) | Fixed: `fand` only accepts 5–110 °C (logs and ignores outliers); kext switched to `ec_read_stable(0x57)` (takes effect next reboot) |
+| EC manual state lockup | Target reads back but fans stop following; reboot hook verified to clear manual bit; see §14.3 | Mitigated (cooldown + 10 s throttle) |
+| Reboot into Windows | S5 shutdown verified clean; warm reboot hook also wired, not separately re-verified | If anomalous, use full shutdown before booting Windows |
+| `/options` breadcrumb | `ecfan-shutdown` never persists on this machine (late-shutdown NVRAM/DT writes unreliable) | Diagnostic-only; judge by Windows fan behavior |
+
+---
+
+## 10. Risks & Rollback Cost
+
+| Action | Risk | Rollback |
+|---|---|---|
+| Install / replace kext | Low (does not touch EC automatically); worst case boot hang | Remove kext + config entry from ESP, or `install.sh rollback` |
+| Manual fan writes | Medium: EC may reject or misbehave | `fan auto`; 30 s kext lease fallback; hard power-off |
+| CPPC writes | Low: SMU manages voltage automatically, never writes voltage | `cpuctl performance` / `kern.cppc_set=reset`; clears on reboot |
+| SSDT-AC swap | Low: only affects `_PSR`; worst case wrong power status | `fix-ssdt-ac.sh rollback` + reboot |
+| Edit `config.plist` | Medium: broken config prevents boot | Full backup + `install.sh restore` |
+
+---
+
+## 11. Decision Log
+
+1. **Why not SMC fan keys**: `AppleSMC` on this machine has no fan keys, and writing SMC requires reverse-engineering key protocols; direct EC writes were validated on the exact same board upstream with lower risk.
+2. **Why not WMI `WMAA/GM29`**: upstream verified `WMAA` deadlocks or fails under macOS; EC `0x37/0x38` is the pure firmware path.
+3. **Why CPPC instead of P-States for frequency capping**: CPPC lets the SMU handle voltage safely; P-State MSRs (`0xC0010064`) are never touched.
+4. **Why a userspace fan-curve daemon**: curves are editable, observable, and crash-safe via kernel lease; the kext stays a minimal primitive layer without in-kernel policy logic.
+5. **Why fork instead of using upstream verbatim**: upstream 0.2 had 2 real bugs (manual-bit check always false, auto-exit ineffective) plus no watchdog; patched in fork before installation (see `FORK.md` S1–S7).
+6. **Why replace SSDT-AC**: legacy `_PSR` cannot read `R400` in macOS and falls back to slow OS polling; author v2 reads EC `0x40` and notifies via `_Q20` in 1–2 s.
+
+---
+
+## 12. Appendix
+
+### 12.1 sysctl Reference
+
+| Name | Access | Description |
+|---|---|---|
+| `kern.ecfan` | RO | `fan1 fan2 cpu gpu t2 ctrl srp1 srp2 manual err` |
+| `kern.ecfan_set` | RW | `auto` / `0–100` (`0` requires kext 0.2.9; > 58 °C auto-reverts to 20%) |
+| `kern.fanhb` | RW | Heartbeat (lease renewal) |
+| `kern.cppc` / `kern.cppc_set` | RO / RW | CPPC state / `reset\|eco\|office\|balanced\|full\|min:max:epp\|max=N\|mhz=M` |
+| `kern.ecpl` / `kern.ecpl_set` | RO / RW | Power limit read / `15–55\|default\|unlimited` (enabled; writes `0x37/0x38`) |
+| `kern.cpupower` | RO | Package power in W (RAPL) |
+| `kern.cpufreq` | RO | Estimated frequency in MHz (unreliable) |
+| `kern.ecdump0/1` | RO | EC `0x00–0xFF` dump (diagnostic only; do not poll frequently) |
+
+### 12.2 File Locations
+
+```text
+ESP/EFI/OC/Kexts/ECFanPMIO.kext
+ESP/EFI/OC/ACPI/SSDT-AC.aml                  # Author v2, 260 B
+/usr/local/bin/fand  /usr/local/bin/cpuctl
+/usr/local/bin/fan                            # Zfan CLI
+/Library/LaunchDaemons/com.zfan.fand.plist
+/Library/LaunchDaemons/com.zfan.cpuctl.plist
+~/Library/LaunchAgents/com.zfan.cpuctl.app.plist
+/Applications/CPUctl.app
+/var/log/fand.log  /var/log/cpuctl.log
+/Users/Shared/.cpuctl-mode
+~/EFI-Backups/…
+```
+
+### 12.3 Upstream & License
+
+- Upstream: https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06 `zfan/`, baseline commit `fa5850a` (2026-12-10), MIT;
+- Fork diffs and patch list: `tools/fanctl/FORK.md`;
+- Scripts in this project are MIT-compatible; upstream `LICENSE` is preserved at `tools/fanctl/upstream/LICENSE`.
+
+### 12.4 Timeline
+
+```text
+12-09 AM     Research (Zfan / NullMoth / RyzenAdj / nbfc) → implementation plan
+12-09 17:2x  Forked Zfan, fixed S1/S2/S3/S5/S6, kext built (61,104 B)
+12-09 17:36  Full ESP backup (695 files / 441 MB) → installed kext/CLI → reboot
+12-09 17:42  P1 tests: manual / auto / lease / 180 s stability
+12-09 17:47  fand deployed; 17:53 EMA smoothing; 18:15 reboot autostart verified
+12-09 18:02  CPPC 3.0 GHz cap deployed
+12-09 18:07  CPUctl menu bar App + login autostart
+12-09 18:14  Swapped legacy SSDT-AC → author v2
+12-09 18:21  fand re-claim / single-instance / TERM handling fixes
+12-09 18:25  Reinstalled fand
+12-10 12:35  Four tiers (office/balanced/full/eco) deployed
+12-10 13:5x  Fan manual latch root cause (0x62 re-entry) → kext 0.2.2
+12-10 14:43  Boot quiet window 60 s (fand)
+12-10 14:25  Widget click → cpuctl://popover panel; hide menu bar icon
+12-10 17:1x  Fans stalled after booting Windows → shutdown cleanup (0.2.3/0.2.4 userspace + basic kernel hook)
+12-10 18:2x  0.2.5 matched PNP0C09 & joined PM tree; 0.2.6 shutdown retries + CPPC reset (debugDelay 3 s)
+12-10 19:02  Backup narrowed to ESP/EFI only (fixed ditto failure on .Spotlight)
+12-10 19:19  0.2.6 shutdown → Windows: fans and clocks restored to normal
+12-10 21:40  0.2.7 (debugDelay 500 ms, Version 9) installed and loaded
+12-10 22:08  Verified in Windows: fans ramp normally with temperature; issue closed
+```
+
+---
+
+*Compiled from empirical measurements; treat live `sysctl kern.ecfan` / `kern.cppc` and the two daemon logs as the source of truth.*
+
+## 13. Cross-OS Shutdown Cleanup (2026-12-10, kext 0.2.5–0.2.7)
+
+### 13.1 Problem
+
+After shutting down macOS and booting into Windows, the fans refused to spin (stale EC manual bit) unless OMEN Hub was forced to "Max"; CPU showed 2.5 GHz (later confirmed to be Task Manager showing base clock at idle — normal, not clock-locked).
+
+### 13.2 Root Cause `[Verified]`
+
+- Upstream Zfan's "clear EC on exit" was **userspace-only** (App quit / `fan auto`). During system shutdown, GUI Apps are often `SIGKILL`'d so `applicationWillTerminate` is not guaranteed to run; when using only the `fan` CLI, nothing cleared it at all.
+- Upstream kext only registered sysctls + `start/stop`, had no `systemWillShutdown`, and matched `IOResources` (outside the PM tree), so kernel shutdown notifications never reached it.
+- Late in shutdown the EC is preparing for S5, so a single `0x62=0` write can be dropped.
+
+### 13.3 Fix
+
+- Personality: `IOProviderClass=IOACPIPlatformDevice`, `IONameMatch=PNP0C09`, `IOProbeScore=2000`, `IOMatchCategory=ECFanPMIO`;
+- `start()`: `PMinit()` + `provider->joinPMtree(this)` + `registerPowerDriver(this, gPmStates, 2)`, plus `setProperty("pmTree", true)` for inspection;
+- `systemWillShutdown` (poweroff / restart) → `do_shutdown_hook()`: `ec_fan_auto()` retried 3 times (150 ms interval) + `cppc_reset_full()` (`min=lowest`, `max=highest`, `epp=0`);
+- `debugDelay`: 0.2.6 = 3000 ms (diagnostic), 0.2.7 = 500 ms; `fand` trap still runs `kern.cppc_set=reset`, with LaunchDaemon `ExitTimeOut=10` as safety net.
+
+### 13.4 Verification `[Verified]`
+
+| Time | Item | Result |
+|---|---|---|
+| 12-10 19:19 | 0.2.6 shutdown → Windows | Auto fan and clocks normal |
+| 12-10 22:08 | Windows load test | Fans ramp properly as temperature rises; EC auto mode restored |
+| 12-10 21:40 | 0.2.7 loaded | `debugDelay=500`, `pmTree=Yes`, `CFBundleVersion 9` |
+
+### 13.5 Operations Notes
+
+- The `/options` breadcrumb cannot be written on this machine (`ioreg -rc ECFanPMIO` will not show `ecfan-shutdown`) — **do not rely on it**; verify via Windows fan behavior instead;
+- Both shutdown (S5) and restart (warm reset) are covered; if warm-rebooting into Windows ever misbehaves, do a full shutdown before entering Windows;
+- If `sysctl kern.ecfan` is missing: the kext failed to load — run `sudo bash tools/fanctl/install.sh rollback` and reboot;
+- Backup/restore now operates only on `ESP/EFI` (no longer `ditto`ing the entire volume, avoiding `.Spotlight-V100` mutation failures).
+
+---
+
+## 14. 2026-12-11–12 Increments: App 3.x, Power Limits, EC Lockup
+
+### 14.1 Power Limits (Verified)
+
+- Registers: `0x37 OSPL` / `0x38 OSPT`, 1 W units; takes effect immediately upon write; `0x39 OFPT` reads 0; `0x95 HPCM` unused.
+- Measured (8 threads `yes`, 3.3 GHz frequency cap, RAPL readout):
+
+| Written | Measured |
+|---|---|
+| 25 W | 24.65 / 24.90 / 25.04 W |
+| 35 W | 34.89 / 35.36 / 35.76 W |
+| 45 W | 43.9–44.9 W |
+| 55 W | 47.3 W (workload itself peaked, not capped) |
+
+- App: Advanced → Power Limit slider **15–55 W**, writes on release; syncs from `kern.ecpl` every 2 s so external changes appear too.
+- `cpuctl`: on power-source transitions, sets AC → **55 W**, battery → **25 W**; writes only on change so manual overrides on AC are not overwritten periodically.
+- Restore default: `sudo sysctl kern.ecpl_set=default` (55 W).
+
+### 14.2 CPUctl App 3.x
+
+- Menu bar shows temperature only; clicking opens a **420-pt wide panel**: Performance Mode (Auto/Manual + frequency slider), Cooling Fan (Auto / Temp Curve / Manual slider), Advanced (EPP, Power Limit), Trend Chart / Environment Self-Check / Settings.
+- Curve editor: inline 6-point step curve, X-axis 40–90 °C, Y-axis 0–100%, saved to `/Users/Shared/.fand-curve`; takes effect on the next 2 s tick without restart.
+- Manual fan: 0–100%; entering manual mode tracks current actual RPM rather than re-applying the last saved setpoint; 0% requires kext 0.2.9 (0.2.8 clamps to 30%).
+- Settings sheet displays runtime diagnostics (kext / daemon / curve path / refresh rate).
+- Polish: dragging sliders is not overwritten by the 2 s poll; when EC clears the manual bit, manual mode re-enters at most once every 10 s.
+
+### 14.3 EC Manual State Machine Lockup (Mitigated; Cleared by Reboot Hook)
+
+- **Symptom**: `ctrl=0x0e` and `srp1/2` reads back written values, yet `fan1` stops responding; `auto` / `0x62=0` / `0x34=0xFF` also fail to clear it, leaving the fan stuck at its last speed (commonly ~1880–1900 RPM).
+- **Most likely cause**: high-frequency `0x00 ↔ 0x0E` re-entry (older App rewrote every 2 s while EC repeatedly self-cleared), causing the EC to receive target writes in a transient state `[Hypothesis]`; `0xFF` sentinel misinterpreted as 25500 RPM is secondary.
+- **Recovery**: reboot or full shutdown. Verified 2026-12-12: 0.2.9 + reboot hook clears the manual bit and restores manual/curve control after reboot; if an isolated case still fails to follow, do a full power-off.
+- **Mitigations deployed**: kext only re-enters when `manual bit == 0` with a 1.5 s cooldown; App re-enters at most once every 10 s after EC clears the bit; entering manual mode no longer re-applies stale values.
+- **Not done**: zero re-entry + `0x63` renewal (`0x63` semantics remain uncalibrated).
+
+### 14.4 Known Differences
+
+- Curve target vs EC auto speed need not match: the curve uses EMA (τ ≈ 20 s) while EC uses its own lookup table; brief speed differences on switching are normal, not a bug.
+- Fans spin up fast and spin down slowly: governed by EC deceleration ramp; software targets are delivered immediately, while large step-downs take ~20–60 s.
+- `kern.cpufreq` remains an unreliable APERF/MPERF estimate; verify frequency caps using `kern.cppc max` + `kern.cpupower`.
+
+---
+
+<a id="简体中文"></a>
+
 # 风扇与 CPU 调度 · 交付文档
 
 > 机器：HP OMEN（主板 `103c:8f06`，Ryzen 9 9955HX）· macOS 26

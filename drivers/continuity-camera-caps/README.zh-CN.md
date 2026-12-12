@@ -1,3 +1,5 @@
+> **English-first bilingual version / 英语前置双语主文档**: [`README.md`](README.md)
+
 # Continuity Camera Capability Shim
 
 [English](README.md)

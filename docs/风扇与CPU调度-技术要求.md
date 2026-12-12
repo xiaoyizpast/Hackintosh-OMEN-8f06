@@ -1,3 +1,150 @@
+[English](#english) · [简体中文](#简体中文)
+
+<a id="english"></a>
+
+# Fan Control & CPU Scheduling / Power Management: Technical Requirements
+
+> Target machine: HP OMEN 16-ap1xxx (board `8F06`), Ryzen 9 9955HX (Zen 5 Fire Range, 16C/32T), macOS 26.7.3 (25G342), OpenCore 1.0.8.
+> Written: 2026-12-09. Evidence levels follow `AGENTS.md`: `[Verified]` measured/observed, `[Hypothesis]` reasoned without measurement, `[Speculation]` intuition only.
+
+---
+
+## 0. Define Boundaries First
+
+| Goal | Current Status | Position of This Document |
+|---|---|---|
+| Read fan RPM, CPU/GPU temperature, EC power state | Partially feasible (SMC has temps, no fans) | **Required**, and must come first |
+| Make macOS see the fans (`iStat` / `Macs Fan Control` display them) | Not working; SMC lacks `F0Ac` and related keys | **Required**, minimum bar for "usable" |
+| Manually set fan speed | Not working; EC manual bit unknown | **Conditionally required**: only if the manual bit can be read |
+| Cap CPU power (STAPM/PPT) to lower noise and temperature | Not working; missing `NMSMN` kext + `RyzenAdj` | **Required**, lowest risk and most direct payoff |
+| Modify macOS thread scheduling (pin cores, scheduling policies) | Unrealistic | **Out of scope**, see §2.4 |
+| Custom temperature-driven fan curves | Depends on the items above | **Do last**, implemented in userspace |
+
+In one sentence: **make it visible first, then make it controllable; for scheduling, only enforce power limits and do not touch kernel thread scheduling.**
+
+---
+
+## 1. Fan Control
+
+### 1.1 Factual Baseline (Why It Is Hard)
+
+- `[Verified]` macOS SMC has **zero fan keys**: `FNum`/`F0Ac`/`F0Mn`/`F0Mx`/`F0Tg` are all absent; `SMCAMDProcessor` only supplies temperature and voltage. As a result, no fan utility in macOS can see the fans.
+- `[Verified]` ACPI `FAN0` is a stub: `_FSL` only writes `FSLV` and never touches the EC; BIOS fan control lives entirely inside EC firmware, so the OS can only intervene via EC registers.
+- `[Verified]` Linux projects for the same chassis (`nbfc-linux`, OmenMon, `omen-fan`) control fans by writing to the EC, proving **the registers exist and are writable**:
+  - Common write entry points: `0x2C` (XSS1, fan duty/level), `0x2D` (some models);
+  - Common readback: `0x2E` (RPM or percentage), `0xB0–0xB7` (multi-fan RPM table);
+  - Manual-mode flags: near `0x62` (OMCC), `0x63` (XFCD) — **exact bit definitions are undocumented and must be measured**.
+- `[Verified]` A read-only channel is already in place: `SSDT-ECRB` (`ECRB(offset)` dynamic OperationRegion reading one byte) + `ECProbe.kext` v0.3.0 (inert by default, gated by boot-arg `ecprobe=1`, 45 s delay before first read, 8 bytes per callback, stop on first error).
+- `[Verified]` Hard lesson from earlier: v0.2 read 384 bytes in one burst 8 s after boot → **hung on the Apple logo**, proving that reading the EC too fast alone can kill boot. Writing carries even higher risk.
+
+### 1.2 Staged Delivery (Each Stage Independently Usable & Reversible)
+
+#### F0: Read-Only Telemetry (Ready, Needs Verification)
+- **Input**: `ECRB` method.
+- **Output**: IORegistry publishes three windows `EC000_0FF`, `EC3D0_3FF`, `EC500_54F` + `FanState` (set/get percentage, `man=`, dual-fan RPM).
+- **Acceptance**: `sudo bash tools/ecprobe/install.sh install` → reboot → `enable` → reboot → 45 s after login `status` shows `ECProbeState=done`, all three windows non-zero, `fan1`/`fan2` RPM within < 10% of BIOS/Windows readings.
+- **Failure modes**: Apple logo hang (EC crashed by reads), `ECProbeState=no-ECRB-method` (SSDT not injected), all-zero windows (wrong offsets).
+- **Cost**: 1 reboot per verification; power-button hard reset if hung.
+
+#### F1: Expose Fans to macOS (SMC Layer, No EC Writes)
+- **Requirement**: write a VirtualSMC plugin (or standalone kext) registering `FNum=2`, `F0Ac`/`F1Ac` (actual RPM), `F0Mn`/`F0Mx` (min/max), `F0Tg` (target), `F0ID`.
+- **Data source**: RPM read by F0; start with conservative min/max constants (e.g. 2000/6000) and refine from EC readings later.
+- **Acceptance**: `iStat Menus` / `Macs Fan Control` list two fans and display RPM responding to load; **no EC writes in this stage, near-zero risk**.
+- **Dependency**: F0 must first provide trustworthy RPM data.
+- **Effort**: `[Hypothesis]` 1–2 days (SMC keyinfo formatting is the main pitfall; `SMCProcessor` in VirtualSMC source can be used as reference).
+
+#### F2: Manual Fan Speed Control (EC Writes)
+- **Hard prerequisite**: F0 must **read** the manual-mode bit and confirm its semantics — i.e. after setting a bit, the fan stops following the EC curve. **If it cannot be read, stop here and do not attempt F2.**
+- **Interface**: add an `ECWR(offset, value)` SSDT method (`Store` into dynamic Region), kernel-only; userspace dispatches via kext `IOUserClient` (`setFanPercent`).
+- **Safety interlocks (all mandatory)**:
+  1. Clamp written value to `[firmware_min, 100%]`; reject any out-of-range input immediately;
+  2. Read old value before writing, read back 200 ms after writing to verify, and roll back on mismatch;
+  3. 3 consecutive write failures → stop and restore auto mode;
+  4. Re-arm on `stop()` / unload / sleep-wake to prevent the EC from getting stuck half-manual after a reset;
+  5. Rate-limit all writes (≥ 1 s interval); never write in interrupt context.
+- **Acceptance**: set 30% → RPM drops noticeably and stabilizes within 3 s; set 100% → RPM rises; `rollback` returns fans to auto curve; 24 h continuous operation without anomalies; still controllable after sleep/wake (or explicitly document "re-arm required after wake").
+- **Failure modes**: fan stalls (**dangerous** — immediately hold power button and clear NVRAM / roll back), EC lockup breaking keyboard/power button, boot hang.
+- **Cost**: `[Speculation]` 3–5 days, at least 5–8 reboots; real risk of encountering a "fan stopped" event once.
+
+#### F3: Curve Control (Userspace)
+- Daemon maps temperature → duty cycle and sends commands to F2; state files live in `/Users/Shared/fan.*` (following the brightness daemon convention).
+- **Acceptance**: fan ramps up within 30 s of load increase; slows down within 60 s of cooldown; exiting the daemon immediately restores auto mode.
+
+---
+
+## 2. CPU Scheduling & Power Management
+
+### 2.1 Current Reality (Why "Scheduling" Cannot Be Done Literally)
+- `[Verified]` macOS's scheduler and XCPM are closed-source and only recognize Intel's `X86PlatformPlugin`; on AMD, `machdep.xcpm.mode=0`, so the OS falls back to a generic "just run" path.
+- `[Verified]` This machine currently relies on `AMDRyzenCPUPowerManagement` (`wtf.spinach.*`) + `SMCAMDProcessor` for P-States and temperature; observed 4225 MHz all-core and up to 5.4 GHz single-core bins (`[Hypothesis]`, not exhaustively verified).
+- Conclusion: **there is no legitimate kernel API to "change scheduling policy"**. `thread_policy_set` only sets affinity/QoS hints from userspace for a process's own threads; forcing scheduler changes from a kext is out-of-bounds and macOS does not guarantee compliance.
+
+Therefore, "CPU scheduling requirements" translate into three concrete layers: **visibility (telemetry) → containment (power limits) → hints (userspace QoS/affinity)**.
+
+### 2.2 C1: Telemetry (Low Risk, Do First)
+| Metric | Source | Notes |
+|---|---|---|
+| Per-core frequency | MSR `0xC0010293` (`CUR_FREQ`) or APERF/MPERF (`0xC00000E7`/`0xE8`) | Readable via existing `AMDRyzenCPUPowerManagement`; first confirm the IORegistry key names it publishes |
+| Package power | SMU PM Table (requires SMN access) or RAPL MSR `0xC001029B` | RAPL is not guaranteed on AMD; verify empirically |
+| Temperature | Existing: `TC0P/TC0D/TC0E/TC0F`, `SMCAMDProcessor` | `[Verified]` Idle 82–83 °C, full load 75.6 °C (suspicious readings — needs cross-checking) |
+| Current / Power limits | SMU mailbox reading STAPM/PPT/TDC/EDC | Shares channel with C2 |
+
+- **Acceptance**: a script under `tools/cpu/` (≤ 40 lines) prints "per-core frequency + package temperature + whether power-throttled", matching the order of magnitude of `powermetrics` (Intel-only) or Windows HWiNFO.
+
+### 2.3 C2: Power Limits (Highest Payoff, Medium Risk)
+- **Essence**: equivalent to the "Ryzen Laptop Power Profile" in 1401 — i.e., `RyzenAdj` `--stapm/--slow/--fast/--tctl-temp`.
+- **Prerequisites (all currently missing)**:
+  | Dependency | Status | How to Obtain |
+  |---|---|---|
+  | `NMSMN.kext` (SMN/PCI indirect access + caller entitlement) | Not installed | `nullmoth-setup.sh --ryzen-power on` from the full NullMoth driver package |
+  | `nmsmn=1` boot-arg | Not set | Automatically written to config + NVRAM by the same script |
+  | `RyzenAdj` build (hash `a97c6b71…`) | Not installed | Same as above (script only accepts whitelisted hash) |
+- **Support**: `[Verified]` `RyzenAdj` v0.19.0 changelog explicitly lists "Add basic Dragon Range and Fire Range support" (PR #359); 9955HX is Fire Range and **within support scope**, though "basic" means not all SMU fields exist — verify with `--info`.
+- **Technical requirements**:
+  1. Install strictly via `nullmoth-setup.sh` (backs up config, rebuilds & validates aux KC, rolls back automatically on failure) — **do not hand-inject the kext**;
+  2. Limits must satisfy `sustained ≤ slow ≤ fast`, temperature 50–100;
+  3. The default profile (13/14/15 W @ 70 °C) is too conservative for 9955HX; use `25:30:35:90` for initial testing;
+  4. The daemon writes every 30 s as a continuous override; disabling must explicitly run `off` (clearing job + kext + boot-arg), not just removing the daemon.
+- **Acceptance**: `--info` reports SMU version and current limits; after setting limits, `Cinebench R23` multi-core drops measurably (expected −40% to −60%), full-load temp and fan noise drop; running `off` and rebooting restores stock behavior.
+- **Failure modes**: `--info` reports "not supported" (SMU table mismatch, harmless); aux KC rebuild fails (script rolls back, 1 reboot needed); illegal write hangs the machine (`[Speculation]` low probability, SMU normally returns an error).
+- **Cost**: `[Hypothesis]` half a day, 2–3 reboots + 1 benchmark run.
+
+### 2.4 C3: Scheduling Hints (Userspace, Advisory Only)
+- Allowed: `QOS_CLASS_USER_INTERACTIVE` to boost interactive thread priority, hinting DSH/IDE affinity (`thread_policy_set` + `THREAD_AFFINITY_POLICY`), `taskpolicy -c` tuning.
+- **Not allowed**: modifying the scheduler from a kext, hijacking `sched_*`, or spoofing P-State tables to trick XCPM — historically such hacks yield "boots, but stutters randomly".
+- **Acceptance**: **no hard metric**; simply record whether app stutter correlates with low-frequency/efficiency execution as an application-level finding from C1 data.
+
+---
+
+## 3. Delivery Order & Decision Gates
+
+```
+F0 Read-Only Probe ──► F1 SMC Fan Keys ──► [Gate A: Manual bit found?] ──► F2 Write EC ──► F3 Curve
+C1 Telemetry ────────► C2 Power Limits (independent, parallelizable)
+```
+
+- **Gate A (hard gate)**: inside F0's `EC000_0FF` / `EC500_54F` windows, locate the bit that stops RPM from following the EC curve after writing `0x2C`. **If Gate A fails, F2/F3 are permanently shelved** (consistent with `STATE.md`'s "Permanently Out of Scope: Fan Speed Control").
+- **Priority**: C2 > F1 > F0 verification > C1 > (after Gate A) F2/F3. Rationale: C2 delivers the most direct payoff (lower heat and noise), carries the lowest risk, and does not touch the EC.
+
+## 4. General Engineering Requirements (Both Tracks)
+
+1. **One change = one script = one sudo = one reboot**; every script must support `install|status|rollback`.
+2. Back up before any write, verify via readback after write, auto-rollback on failure.
+3. Diagnostic output ≤ 40 lines; never require the user to paste a full `ioreg`.
+4. Tag conclusions with evidence levels; every proposal must state failure modes and cost.
+5. Clean up temporary kexts/config entries and `*.bak-*` files on ESP after experiments conclude.
+6. Non-invasive EC reads must be "slow and small": ≤ 8 bytes per burst, ≥ 5 ms interval, stop on first error (lesson from v0.2 boot hang).
+
+## 5. Immediate Next Steps (by Priority)
+
+1. **C2 feasibility pre-check**: verify whether `--info` recognizes the Fire Range SMU on 25G342 (requires driver package first).
+2. **F0 verification**: `tools/ecprobe/install.sh install` → `enable`, dump all three windows.
+3. **F1 design**: once F0 provides RPM data, write a VirtualSMC plugin to make fans visible to macOS first.
+
+---
+
+<a id="简体中文"></a>
+
 # 风扇控制与 CPU 调度/功耗管理：技术要求
 
 > 适用机器：HP OMEN 16-ap1xxx（board `8F06`），Ryzen 9 9955HX（Zen5 Fire Range，16C/32T），macOS 26.7.3 (25G342)，OpenCore 1.0.8。

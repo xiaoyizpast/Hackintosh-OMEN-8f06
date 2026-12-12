@@ -1,3 +1,1737 @@
+[English](#english) · [简体中文](#简体中文)
+
+<a id="english"></a>
+
+# HP Laptop (Ryzen 9 9955HX + RTX 5070) Hackintosh macOS 26 Tahoe Field Guide
+
+> **Clean installation** of macOS 26 on the HP 8F06, bringing up display, brightness, Wi-Fi, Bluetooth, audio output, **built-in microphone**, **Siri**, battery, USB, and triple-boot.
+> Current OS: **macOS 26.7.3 (25G342)**, running NVIDIA driver **3.4.1** + **WTLWireless 0.15.5** (Wi-Fi and Bluetooth unified bundle) + BlueToolFixup 2.7.2 / LegionBtFix **0.3.0**.
+> The built-in microphone was not solved by "finding an existing driver", but by **writing one from scratch**: a kext (`ACPCapture`, ACP6x PDM DMA) + a HAL plugin (`ACPMicPlugin`, userspace DSP). Standalone repo: <https://github.com/Game-5040/acp6x-pdm-macos>.
+> Fan curves and CPU frequency capping were built on top of [@xiaoyizpast](https://github.com/xiaoyizpast)'s [Zfan / Hackintosh-OMEN-8f06](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06) (MIT); see Section 22 for attribution and acknowledgments.
+> Fan curves and CPU frequency limits are also working: `ECFanPMIO.kext` (fork of upstream Zfan) + `fand`/`cpuctl` daemons + menu bar `CPUctl.app` (see Section 22).
+> All Continuity features work: bidirectional AirDrop, Universal Control, Continuity Camera (including effects), wired/wireless Sidecar (wireless **50–58 fps**), wireless Desk View, and Apple Watch unlock (see Section 21).
+> Known gaps: Sleep (no S3; FADT declares Modern Standby only), and partial icon rendering artifacts (still present in NVIDIA 3.4.1).
+
+## Hardware
+
+| Item | Value |
+|---|---|
+| Model | **HP OMEN 16-ap1xxx** (motherboard ID `8F06`; ACP `compatible` reports `pci103c,8f06`) |
+| CPU | AMD Ryzen 9 9955HX 16-Core (Zen 5, Fire Range) |
+| GPU | NVIDIA GeForce RTX 5070 Laptop GPU 12 GB (device ID `0x2D18`) |
+| Display | 2560 × 1600 |
+| Wireless | MediaTek MT7925 (Wi-Fi PCI `14C3:7925`, Bluetooth USB `0E8D:8C38`, ACP `1022:15E2` rev `0x62`) |
+| Audio | Realtek ALC245 (HDA `0x10EC0245`) |
+| OS | macOS 26.7.3 (25G342) / Darwin 25.6.0 |
+| SMBIOS | MacBookPro16,2 |
+| Bootloader | OpenCore **1.0.8 official RELEASE** (replaced 1401's DEBUG build) |
+
+## Feature Summary
+
+| Feature | Status | Solution |
+|---|---|---|
+| Display / Metal Acceleration | ✅ | NullMoth NVIDIA driver **3.4.1** |
+| GPU Temperature | ✅ | Custom `GPUTemp.kext`: reads Blackwell THERM `0xAD0A90..0xAD0AA4`, publishes SMC `TG0D`/`TG0P` (see Section 2) |
+| Hardware Backlight (Brightness) | ✅ | `nvrmacpibl=1` + custom LaunchDaemon to persist brightness (PR #312 did not take effect on this machine) |
+| HiDPI Scaling | ⚠️ | `nvfbhidpi=1` + driver's "Looks like" resolutions; non-integer HiDPI not exposed, only integer 2× (1280×800) |
+| Wi-Fi | ✅ | watchthelight **`WTLWireless` 0.15.5** (core + native frontend + BT firmware all-in-one) + **AWDL-enabled build** |
+| Bluetooth | ✅ | `WTLWireless.Bt` 0.15.5 + `BlueToolFixup` 2.7.2 + `LegionBtFix` **0.3.0** + `BtLeDlFix` 1.4.0 + `BtRpaFix` 0.2.0 |
+| Audio Output | ✅ | `AppleALC` 1.9.9 + **`SimpleHDA` 1.0.0** + layout 11; starting with driver 2.7, bundled `NMXAudio` took over ALC245 output |
+| Battery / Charging Status | ✅ | `SSDT-AC` + `_PSR`/`_Q20` renames (charging updates in real time on 26; "Power Adapter Connected" indicator does not display) |
+| Windows Dual-Boot | ✅ | `LauncherOption = Full` + custom `Entries` icons |
+| Ubuntu Triple-Boot | ✅ | `OpenLinuxBoot` + `Ext4Dxe` (OC boots the kernel directly without GRUB/shim); BLSpec sets label to `Ubuntu` |
+| USB Port Mapping | ✅ | `USBToolBox` + manually corrected `UTBMap` (9 ports, internal marked 255) |
+| Built-in Microphone | ✅ | **Custom-built**: `ACPCapture.kext` (ACP6x PDM DMA) + `ACPMicPlugin.driver` (HAL input with HPF/AGC/gate) |
+| Siri / Dictation | ✅ | HAL plugin exposes `'imic'` data source control (required by Siri; see Section 10) |
+| Fan Curves | ✅ | Upstream [Zfan](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06)'s `ECFanPMIO.kext` **0.2.9** (fork: bug fixes, 0 RPM, EC cooldown, shutdown hook) + `fand` (2 s polling, hot-reloadable curve); App 3.x supports manual 0–100% (see Section 22) |
+| CPU Frequency Cap | ✅ | Same kext writes AMD CPPC `MSR 0xC00102B3` `MaxPerf`: `76/115/135/226` ≈ 2.18/3.30/3.87 GHz/unlimited |
+| CPU Power Limit | ✅ | EC `0x37 OSPL` / `0x38 OSPT`: 25 W measured 24.65–25.04, 35 W measured 34.89–35.76, 45 W measured 43.9–44.9; `cpuctl` sets 55 W on AC / 25 W on battery |
+| Wireless Sidecar | ✅ | `native420` capture + x264 threads=4: 50–58 fps, `gap_max 44–70 ms` (see Section 21) |
+| Universal Control (AP≠149) | ✅ | 31/32 dwells stay on home channel, reducing ROC from 25→10/s |
+| Camera Effects / Desk View | ✅ | Retested 12-12: wireless effects switch continuously, wireless Desk View shows video (`caps-only` shim) |
+| Apple Watch Unlock | ✅ | Works after trust/pairing + `BtRpaFix` 0.2.0 + `BtLeDlFix` 1.4.0 (stable on 12-12 retest) |
+| Sleep | ❌ | Firmware only declares Modern Standby, no S3 |
+| Clean Shutdown | ✅ | Custom `S5UsbKill.kext`: joins PM tree and clears xHCI `PME_En`/`PME_Status` + sets D3hot in `systemWillShutdown` (ACPI `_PTS` approach fails on this machine; see Section 20) |
+| Icon Rendering Artifacts | ❌ | Layer bleed on some system icons under default (glass) icon style; still present in 3.1 (not #363) |
+| AirDrop / Continuity | ✅ | **AWDL originates from upstream PR #17** (KSLengYu, `awdl-full-test` baseline), locally integrated/built/debugged (`wtl/awdl/`) + `BtLeDlFix`/`BtRpaFix`; AirDrop 30–45 MB/s, Universal Control, Camera (with effects), wired/wireless Sidecar (wireless 50–58 fps), wireless Desk View, Watch unlock, and iPhone 5 GHz hotspot all work (see Section 21) |
+
+---
+
+# 1. Migration Path: 15.8.1 → 26.7.1 (Clean Install, Not In-Place Upgrade)
+
+## Bottom Line First
+
+**This machine cannot upgrade to macOS 26 via Software Update.** We tried every officially recommended path and all failed. The working path was:
+
+```
+1. Leave 15.8.1 untouched
+2. Clean-install 26.7.1 onto a new APFS volume (dual-boot macOS)
+3. "Inject" the NVIDIA driver into 26 from inside 15 (file copy + auto-install on first boot)
+```
+
+## Tried and Failed: Software Update + 1401's Tahoe Preparation
+
+Per [NullMoth 1401](https://github.com/nullmoth/1401) documentation, the expected workflow is:
+
+1. Install `1401-Mac-*.dmg`
+2. Click **"Prepare this Mac for Tahoe"** — which:
+   - Updates the NVIDIA driver to the latest version (including Tahoe builds)
+   - **Parks the driver** (no third-party graphics driver may hold the GPU during installation)
+   - **Shrinks the GPU BAR** (`ResizeAppleGpuBars 0` / `ResizeGpuBars -1`)
+3. Upgrade via **System Settings → General → Software Update**
+
+**Two failures encountered in practice:**
+
+| Stage | Symptom |
+|---|---|
+| Preparation stage | Popup **"Failed to prepare the software update. Please try again."** with zero packages downloaded to `/Library/Updates` |
+| Forcing a full installer | Installer hangs indefinitely at **"Less than a minute remaining"** |
+
+Likely causes (not individually isolated):
+
+- Customized SIP (`csr-active-config 0x0A43`) + AMFI bypass (`amfi=0x80`)
+- Third-party kexts (NVIDIA) residing in `/Library/Extensions` requiring migration during upgrade
+- Stricter SMBIOS / Sealed System Volume checks in macOS 26
+
+> Conclusion: **In-place major version upgrades do not work on this machine—do not waste time trying.**
+
+## Working Path: Clean Install to a New Volume
+
+```
+Original disk layout (1 TB)
+├── ESP              536 MB
+├── Windows (NTFS)   214.8 GB
+├── Data (NTFS)      674.7 GB
+└── APFS Container   ← 15.8.1
+
+After installing 26
+├── ESP
+├── Windows
+├── Data
+├── APFS Container disk1   53.7 GB   ← Fresh 26.7.1 install
+└── APFS Container disk2  134.2 GB   ← Original 15.8.1 (fully preserved)
+```
+
+**Pros**:
+
+- 15.8.1 stays intact as an instant fallback
+- If 26 breaks, simply wipe and reinstall
+- Both installations remain completely independent
+
+**Trade-offs**:
+
+- 26 starts as a **brand-new OS** with no GPU driver, no audio, and no Wi-Fi/Bluetooth—all must be reinstalled (see following sections)
+- OpenCore must be configured to boot both macOS versions
+
+> The wireless stack (`WTLWireless` + `LegionBtFix`) relies on **build-number allowlist matching**: installing an unlisted point release causes the native frontend to refuse to load (Wi-Fi falls back to an Ethernet interface with no menu) and `bluetoothd` may crash repeatedly.
+> 26.7.3 (25G342) currently works, but every point update requires re-verification (see Sections 4 and 5).
+
+## Key Step: Injecting the Driver into 26 from 15
+
+A fresh 26 install contains no NVIDIA driver and boots to nothing but a mouse cursor (see next section). Without a UI you cannot open Terminal, so the driver is **staged from 15 and installed by 26 itself at boot**:
+
+```
+Inside 15.8.1:
+  1. Extract the full driver tarball to 26's /Users/Shared/nullmoth/
+  2. Place a boot-time LaunchDaemon in 26's /Library/LaunchDaemons/
+  3. Pre-stage the kexts in 26's /Library/Extensions/
+
+Reboot into 26:
+  4. LaunchDaemon automatically runs official install.sh at boot
+  5. install.sh rebuilds the Auxiliary Kernel Collection inside 26 (must happen inside 26)
+  6. Script automatically reboots
+
+Second boot into 26: display comes up
+```
+
+See the next section for details and pitfalls.
+
+## Later: Reclaiming Space from 15.8.1
+
+After running 26 stably for several days, you can delete the old OS and expand 26 into the freed space (**irreversible**—back up personal files first):
+
+```bash
+# 1. Confirm disk2 is the 134.2 GB old-OS container
+diskutil list disk2
+
+# 2. Delete the entire old APFS container (including any Time Machine backup volume inside)
+sudo diskutil apfs deleteContainer disk2
+
+# 3. Expand 26's container into the freed contiguous space (0 = use all available space)
+sudo diskutil apfs resizeContainer disk1 0
+
+# 4. Verify
+diskutil list && df -h /
+```
+
+Measured result on this machine: 26's container grew from **53.7 GB to 187.9 GB**, and free space increased from 14 GB to 138 GB.
+
+> Note: Once deleted there is no old macOS left to fall back to; your only rescue media are the 1401 USB installer and a backed-up EFI.
+
+---
+
+# 2. Graphics: NullMoth NVIDIA Driver
+
+Driver repository: <https://github.com/nullmoth/nvidia-macos-driver>
+
+## Why "Auto-Install at Boot" Is Necessary
+
+Right after a clean install of macOS 26, the volume has **no NVIDIA driver**. First boot behaves as follows:
+
+> **Only a mouse cursor appears on an otherwise completely black screen.**
+
+A subtle detail that is easy to misdiagnose: **seeing the cursor means WindowServer is already running** (drawing the cursor requires a framebuffer), so it is not "zero display driver"—rather, **the framebuffer took over, but the desktop failed to composite**.
+
+Compared to macOS 15: without any driver, 15 still renders a **usable software-rendered desktop**—Dock and menu bar appear, and only dynamic wallpapers fail to render (showing white). That proves basic framebuffer + WindowServer software rendering works on 15.
+
+In 26, that fallback path is broken: only the cursor renders and no desktop appears. Whether caused by driver-model changes or something else is unconfirmed, but it looks like 26 simply stops compositing the desktop without hardware acceleration.
+
+Either way, the consequence is identical: **no display means no Terminal**, so the OS must install the driver **itself** on boot.
+
+## Major Pitfall: The Kernel Collection Must Be Built Inside the Target OS
+
+After installing kexts into `/Library/Extensions`, they only load once included in the Auxiliary Kernel Collection (`AuxiliaryKernelExtensions.kc`). Every attempt to build 26's kernel collection cross-volume from 15 **failed**:
+
+| Attempt | Result |
+|---|---|
+| Copying kexts from 15 into 26's `/Library/Extensions` | Kernel collection not rebuilt; driver never loads |
+| `kmutil install -R "/Volumes/Mac OS 26 - Data"` | Silently did nothing (collection file unchanged) |
+| `kmutil install -R "/Volumes/Mac OS 26"` | Silently did nothing |
+| `kmutil create` cross-volume from 15 | Embeds temporary `/Volumes/...` paths that 26 cannot find on boot |
+
+The official docs [docs/MULTI-GPU.md](https://github.com/nullmoth/nvidia-macos-driver/blob/main/docs/MULTI-GPU.md) state this explicitly:
+
+> an isolated preflight collection can embed `/var/tmp/.../repo/*.kext` in `_PrelinkBundlePath` … **The next boot found the temporary paths and loaded none of the NVIDIA components.**
+
+**Paths embedded in the collection must be permanent** (`/Library/Extensions/...`), so the build must run inside 26 itself.
+
+## Solution: Boot-Time Auto-Install
+
+Since Terminal is inaccessible without video, use a **LaunchDaemon to run the official `install.sh` at boot**:
+
+1. Extract the official driver archive (`nullmoth-nvidia-<version>.tar.gz` — **extract the entire archive**, including `SHA256SUMS`) to `/Users/Shared/nullmoth/`
+2. Install a LaunchDaemon that runs on boot:
+
+```bash
+#!/bin/bash
+exec >>/var/log/nullmoth-bootinstall.log 2>&1
+rm -f /Library/LaunchDaemons/com.nullmoth.bootinstall.plist   # run once only
+cd /Users/Shared/nullmoth/pkgroot && ./install.sh
+/sbin/shutdown -r now
+```
+
+3. Reboot into 26; it installs the driver automatically and reboots—on the second boot, video works.
+
+> **Pitfall**: My first attempt failed because I only extracted the `Library/` and `Users/` subdirectories, omitting `SHA256SUMS`, `MANIFEST.txt`, and `VERSION`. Step 2 of the installer rejected the package immediately:
+> `STOP: SHA256SUMS mismatch: re-download the package`.
+> **Always extract the complete tarball.**
+
+## Driver Versions
+
+`NVRM` / `NVRMFB` / `NVRMAGDC` are shared components, while `NVAccel` has per-OS builds (`kexts/15`, `kexts/26`). Version progression tested:
+
+| Version | Key Changes |
+|---|---|
+| 2.5.2 | Earliest version used; split `kexts/15` + `kexts/26` directories |
+| 2.6.3 | HiDPI "Looks like" resolutions (#354), Dock/Control Center blur fix (#363), display rotation |
+| 2.7 | **Bundled Tahoe HD Audio driver** (`NMXAudio`, Realtek + NVIDIA HDMI/DP), ARM apps translator, kernel panic fixes |
+| 2.8 | Open kernel modules updated to **620.70.06**, DLSS 4/4.5 via MetalFX, Metal 4 object model |
+| 2.9 | Quiesces GPU and returns BAR to firmware before shutdown/reboot (#488); preserves saved laptop brightness at boot (#525); 240/300Hz panels |
+| **3.1** | Currently in use (26.7.3) |
+
+Releases are not just bug fixes: 2.7 took over audio, 2.8 swapped the core kernel module base, and 2.9 changed the shutdown path—always read release notes before upgrading.
+
+## GPU Temperature: Custom `GPUTemp.kext`
+
+The driver's `NVAccel` has a temperature timer that reads TSENS every 250 ms, hardcoded in disassembly:
+
+```
+0001413b  movl 0x20460(%rax), %r14d     ; hardcoded offset 0x20460
+00014145  shrl $0x8, %r15d
+00014150  andl $0x1ff, %r15d            ; valid range 1..125 °C
+```
+
+On this GPU (GB206), that offset returns `0xbadf1100`, so logging stops after one line:
+
+```
+NVAccel: temperature: TSENS raw=0xbadf1100 outside 1..125 C -- not publishing
+```
+
+Consequently, `ioreg -rc NVAccel`'s `PerformanceStatistics` never includes `Temperature(C)`. Neither does 1401 read temperature (`PerformanceStatistics`/`temperature` have 0 hits in `Resources/app.js`), nor does `Stats`'s SMC key allowlist match what we need—so reading temperature requires doing it ourselves.
+
+On Blackwell, temperature registers are not at `0x20460`, but in six DWORDs of the THERM block at `0xAD0A90..0xAD0AA4`, each formatted as Q8.8 (low 16 bits = °C × 256; high 16 bits contain flag `0x4000` when valid):
+
+| Offset | Meaning |
+|---|---|
+| `+0x00` / `+0x04` / `+0x08` / `+0x0C` | Four die sensors |
+| `+0x10` | Maximum of all six (hotspot) |
+| `+0x14` | Edge temperature |
+
+`GPUTemp.kext` (1.0.0, read-only, does not touch `NVAccel`) reads these six DWORDs and publishes them to two places:
+
+- IORegistry: `TempS1..S6`, `TempMax`, `HeaderMask`/`RangeMask`/`ValidMask`
+- SMC (`sp78`): **`TG0D`** (edge), **`TG0P`** (hotspot) — readable by any monitoring tool supporting those keys
+
+Measured on macOS 26.7.3 (`HeaderMask = 0x3F`, all six sensors valid):
+
+| State | `TG0D` edge | `TG0P` hotspot |
+|---|---|---|
+| Idle | 57.12 °C | 59.25 °C |
+| 20 s Metal stress test | 71.62 °C | 76.90 °C |
+| 8 s after stopping load | 62.84 °C | 65.00 °C |
+
+Installation and verification:
+
+```bash
+kmutil showloaded | grep GPUTemp                 # org.shang.driver.GPUTemp (1.0.0)
+ioreg -rc GPUTemp -w0 | grep -E "TempS|HeaderMask"
+smcread TG0D TG0P                                # sp78 raw=391e => 57.12 °C
+bash tools/gputemp/tools/temp.sh                 # or use a resident menu bar app
+```
+
+Driver & source: [Game-5040/gputemp-macos](https://github.com/Game-5040/gputemp-macos) (MIT, includes `install.sh`, `GPUTempBar` menu bar app, and `smcread`; prebuilt zip in [v1.0.0](https://github.com/Game-5040/gputemp-macos/releases/tag/v1.0.0), no Xcode required).
+
+Side note: changing the driver's hardcoded offset from `0x20460` to `0xAD0A90` makes its existing `(raw >> 8) & 0x1FF` decode `0x39 = 57 °C` directly—upstream only needs per-architecture offset selection, no algorithm change.
+
+---
+
+# 3. Brightness: `nvrmacpibl=1`
+
+The DSDT already defines a backlight device (`\_SB.PCI0.GP17.VGA.LCD` with `_BCL`/`_BCM`), but the NVIDIA driver ignores it by default.
+
+> **Practical note**: This toggle is built into the [1401](https://github.com/nullmoth/1401) app ("Enable Backlight").
+> Checking it writes `nvrmacpibl=1` into `boot-args` automatically without manual plist edits.
+
+After adding `nvrmacpibl=1` to `boot-args`:
+
+```bash
+ioreg -c AppleBacklightDisplay -w0 | grep -c AppleBacklightDisplay   # 3
+ioreg -c NVRMBacklightHandler -w0 | grep -c NVRMBacklightHandler     # 1
+```
+
+Brightness now drives the **hardware backlight** (no longer software gamma dimming).
+
+## Persistence: Remembering Brightness Across Reboots
+
+The driver **does not persist** brightness: `publishBacklight()` initializes to NVKMS's default (100%), resetting to maximum brightness every reboot. Real Macs persist brightness via SMC, which we do not have.
+
+### Key Finding: Three Brightness Interfaces, Different Behaviors
+
+| Interface | Behavior |
+|---|---|
+| `IODisplayParameters.brightness` | Writes have no effect (placeholder slider value) |
+| `IODisplayParameters.linear-brightness` | **Actually controls the panel**, but slider does not move |
+| `DisplayServicesSetBrightness` (private framework) | **Moves both panel and slider** (used by Control Center) |
+
+How to tell which one is real: press brightness keys a few times and watch which parameter changes.
+
+`DisplayServices` requires a GUI session (calls from a system daemon fail), whereas `linear-brightness` does not—so persistence is split into two stages:
+
+```
+daemon  brightness-early   boot (pre-login)  writes linear-brightness     → panel restored
+agent   brightness-watch   resident C daemon writes DisplayServices       → slider synced
+              ├─ IODisplayWrangler 1→4   → display-only wake              → reapply (for 5 s)
+              ├─ clock jump >2 s         → full system wake               → reapply (for 5 s)
+              ├─ sudden jump to 100%     → system reset                   → reapply
+              └─ user adjustment         → save new value
+```
+
+Measured behavior: panel brightness restores early in boot right after OpenCore; slider syncs ~1 s after login; display wake restores within 3 s.
+
+Full implementation: [`tools/brightness/`](tools/brightness/README.md).
+
+### Five Implementation Pitfalls
+
+1. **Do not truncate the state file** — `: > file` in an install script zeroes it out, causing scripts reading an empty file to exit immediately
+2. **State file must be owned by the logged-in user** — if owned by root, the LaunchAgent cannot write to it and the watchdog never sees saved values
+3. **`save` must not use `RunAtLoad`** — at login it would race ahead of restore and overwrite the saved value with 100%
+4. **`/usr/local/bin` does not exist by default** — install script must run `mkdir -p`
+5. **First version wrote the wrong parameter** — `brightness` is a dummy value that reads back fine without changing the panel
+
+### Handling Post-Wake Jumps to 100%
+
+The watchdog monitors `IODisplayWrangler`'s `CurrentPowerState`:
+
+```
+Display off only: 4 → 1          wake 1 → 4     → detects transition, reapplies
+System sleep:     process frozen clock jumps    → detects "clock jump >2 s", reapplies
+Process killed:   KeepAlive restarts it         → reapplies on startup
+```
+
+It distinguishes **wake** (restore saved brightness) from **user edits** (save new value), so it never fights manual adjustments.
+
+Writing once on wake is not enough: the driver can reset the panel to 100% **again** several hundred milliseconds later ("slider right, panel at max"), so after detecting wake the watchdog **rewrites every 0.3 s for 5 seconds** to suppress delayed resets.
+
+The watchdog is a resident **C** binary (0.3 s polling) calling `DisplayServices` and IOKit properties directly with **zero forks**, < 0.1% CPU usage, and < 0.3 s recovery on wake.
+
+---
+
+# 4. Wi-Fi / Bluetooth: `WTLWireless` 0.15.0 (All-in-One)
+
+Repository: <https://github.com/watchthelight-labs/WTLWireless>
+
+Starting with 0.15.0, the three previously separate projects (`MtkWlan` from `mt7925-hackintosh-wifi`, `MtkWlanNative` from `-native`, and `MtkBt` from `-bluetooth`) were merged into **one unified bundle**:
+
+```
+WTLWireless.kext
+└── Contents/PlugIns/
+    ├── WTLWirelessNative.kext   Native Wi-Fi frontend (IO80211 menu)
+    └── WTLWirelessBt.kext       Bluetooth firmware loader
+```
+
+The old repos are archived or redirected. These three kexts **cannot coexist with the legacy `MtkWlan` / `MtkWlanNative` / `MtkBt`**—remove all three old entries when upgrading.
+
+## Installation
+
+```
+1. Remove MtkWlan.kext, MtkWlanNative.kext, and MtkBt.kext from EFI/OC/Kexts
+2. Copy WTLWireless.kext (both plugins live inside Contents/PlugIns)
+3. In Kernel → Add, remove the three old entries and add three in order:
+     WTLWireless         ← main kext
+     WTLWireless.Native  ← plugin
+     WTLWireless.Bt      ← plugin
+4. Keep boot-args: mtkfe=native mtknativeif=1
+5. Keep BlueToolFixup 2.7.2 and LegionBtFix 0.3.0 unchanged
+```
+
+> The main kext must precede its plugins. Plugins depend on symbols exported by the main kext and will fail to load if ordered incorrectly.
+
+## Verification
+
+```bash
+kmutil showloaded | grep watchthelight
+# org.watchthelight.WTLWireless (0.15.0)
+# org.watchthelight.WTLWireless.Native (0.15.0)
+# org.watchthelight.WTLWireless.Bt (0.15.0)
+
+ioreg -r -c WTLWireless -l -w0 | grep -E '"MtkState"|"MtkFrontEndActive"|"MtkCountry"|"MtkChipName"'
+# MtkState = "W6 pass: en1 passing traffic"
+# MtkFrontEndActive = "native"
+# MtkChipName = "MT7925"
+```
+
+`MtkScan` holds the driver's own scan cache, one network per line (`SSID/channel/RSSI/security`). A trailing `!` marks networks that **cannot be joined** (e.g., Enterprise `wpa2!`).
+
+## Versioning & ABI
+
+The native frontend uses strict **allowlist matching** via `MtkNativeAbi`: `Builds` lists recognized macOS build numbers, and mismatches refuse to load (falling back to Ethernet `en1` with no Wi-Fi menu).
+
+This machine's 26.7.3 (25G342) is not in the allowlist (which only lists 25G241 / 25G332 / 25G416), so the driver **falls back to the highest allowlisted build not newer than the running OS: 25G332**—networking works in practice, though cross-build combinations are not officially guaranteed.
+
+### What Changed in 0.15.0 (2026-11-12)
+
+- Merged the three former standalone repos (`MtkWlan`, `MtkWlanNative`, `MtkBt`) into **one bundle**: main `WTLWireless.kext` + plugins `Contents/PlugIns/WTLWirelessNative.kext` and `WTLWirelessBt.kext`
+- Must load **main before plugins**, and old `MtkWlan*` / `MtkBt` entries must be completely removed
+- Chip table expanded to **MT7927**; `setCOUNTRY_CODE` actually dispatches starting in 0.4.13 (check `ioreg -c WTLWireless -l | grep MtkCountry`)
+- Success indicators: `WTLWireless` / `.Native` / `.Bt` all show `0.15.0`, `MtkState = "W6 pass: en1 passing traffic"`, `MtkFrontEndActive = native`
+
+### Checking for New Releases
+
+When `github.com` is flaky, query the GitHub API for latest tags:
+
+```bash
+T=ghp_xxx   # optional token to avoid rate limits
+for r in watchthelight-labs/WTLWireless watchthelight-labs/WTLLegionBtFix \
+         acidanthera/BrcmPatchRAM nullmoth/nvidia-macos-driver; do
+  printf '%-40s ' "$r"
+  curl -s -H "Authorization: token $T" "https://api.github.com/repos/$r/releases/latest" \
+    | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d.get("tag_name"),d.get("published_at","")[:10])'
+done
+```
+
+Latest versions as of 2026-11-26: `WTLWireless 0.15.0` / `WTLLegionBtFix 0.3.0` / `BrcmPatchRAM 2.7.2` / NVIDIA driver `3.1`—all installed on this machine. The live wireless upgrade helper script is at `tools/wtl-upgrade/install.sh` (backs up config, verifies SHA-256 per binary, rolls back on failure, generates `rollback.sh`).
+
+## Known Gaps
+
+| Gap | Behavior |
+|---|---|
+| WPA3-SAE / Enterprise 802.1X | Marked `!` in `MtkScan`; clicking fails to join |
+| AWDL | Upstream stock driver lacks `awdl0`; works after switching to the PR #17 build (see Section 21) |
+| Country code | `setCOUNTRY_CODE` logs without applying; DFS channels remain passive-scan only |
+| ~~iPhone 5 GHz Hotspot~~ | **Resolved**: joins directly on 5 GHz after the AWDL update (legacy behavior kept below) |
+
+## iPhone Hotspot: 2.4 GHz Only on Older Builds (Resolved After AWDL Update)
+
+> **Updated 2026-12-08**: After switching to the PR #17 AWDL build, iPhone **5 GHz** hotspots join directly from the Wi-Fi menu without enabling "Maximize Compatibility". The table below is kept as a historical record for 0.15.0 (no AWDL).
+
+Measured (2026-11, WTLWireless 0.15.0 / macOS 26.7.3):
+
+| Hotspot | Driver Cache `MtkScan` | `networksetup` Response | Result |
+|---|---|---|---|
+| iPhone 5 GHz (ch44) | `iPhone 12 mini/44/-33/wpa2` (no `!`) | `Could not find network` | Invisible to macOS |
+| iPhone 2.4 GHz (ch6) | `iPhone 12 mini/6/-31/wpa2` | Joined | `172.20.10.2`, internet works |
+| Android 5 GHz (ch149) | Present | Joined | Works |
+
+In short (older build): **Android 5 GHz hotspots worked, iPhone 5 GHz hotspots did not**, requiring "Maximize Compatibility" on iPhone to drop to 2.4 GHz.
+
+The same-named entry in the Wi-Fi menu was Instant Hotspot (which uses AWDL), so joining required the CLI:
+
+```bash
+networksetup -setairportnetwork en1 "iPhone 12 mini" "password"
+```
+
+Wrapped helper script: [`tools/wifi/wifi-join.sh`](tools/wifi/wifi-join.sh) (`list` / `status` / `join` / `forget`, prints three hotspot troubleshooting tips on failure).
+
+---
+
+# 5. Bluetooth: Three-Kext Stack + Two NVRAM Keys
+
+Loader: <https://github.com/watchthelight-labs/WTLWireless> (`WTLWireless.Bt` plugin inside the bundle)
+Patch: <https://github.com/watchthelight-labs/WTLLegionBtFix> (`LegionBtFix` 0.3.0, repo renamed)
+
+> `LegionBtFix` 0.2.0 verified `bluetoothd` pages via SHA-1 and **only worked on 26.7.1 (25G241)**;
+> 0.3.0 switched to instruction-window pattern matching covering both 25G241 and 25G332 (tested working on 26.7.3). Always update it alongside macOS updates, or `bluetoothd` will repeatedly crash with SIGABRT.
+
+## A Disproven Misconception
+
+Initially we assumed: "The BT USB device class is `0xEF` (composite), and Apple's kernel transport only recognizes `0xE0`, so it can never work." **That conclusion was wrong.**
+
+In reality, macOS Bluetooth **does not use a kernel transport layer**—`bluetoothd` drives the USB device directly from userspace. The `BCM_4350C2 / Transport: UART` string is merely a placeholder shown before takeover succeeds.
+
+## What Was Actually Missing: Two NVRAM Keys
+
+Starting with BlueToolFixup 2.7.0, `bluetoothd` requires:
+
+```
+bluetoothExternalDongleFailed   = <00>                              1 byte
+bluetoothInternalControllerInfo = <0000000000000000000000000000>   14 bytes (exact length required)
+```
+
+**Using 16 bytes causes `bluetoothd` to log `CFDataGetLength != 14` and fall back to the UART placeholder.**
+
+## The Three-Kext Stack
+
+| Kext | Role |
+|---|---|
+| `BlueToolFixup` 2.7.2 | Allows `bluetoothd` to accept third-party controllers |
+| `WTLWireless.Bt` 0.15.0 | Uploads Bluetooth firmware to MT7925 (formerly `MtkBt`; merged into WTLWireless in 0.15.0, supports `0E8D:8C38`) |
+| `LegionBtFix` 0.3.0 | Fixes `bluetoothd` LE connection crash (instruction-window matching, no longer locked to a single OS build) |
+
+Despite its name, `LegionBtFix` is not Lenovo-specific: it patches Apple's `bluetoothd` machine code regardless of laptop brand.
+
+Success indicators:
+
+```
+MtkBtState = ready
+MtkBtSectionsSent = 3
+MtkBtBytesSent = 447872
+State: On, Chipset: THIRD_PARTY_DONGLE
+```
+
+---
+
+# 6. Audio: macOS 26 Removed AppleHDA
+
+## Root Cause
+
+Starting with **Tahoe Beta 2, Apple removed `AppleHDA.kext`** (all Macs supported by macOS 26 have T2/Apple Silicon audio, so Apple dropped it).
+
+`AppleALC` patches `AppleHDA`—without `AppleHDA`, ALC245 produces no audio.
+
+```
+$ ls /System/Library/Extensions/AppleHDA.kext
+No such file or directory
+$ kextstat | grep -i hda
+(only AppleUSBAudio)
+```
+
+## Solution: SimpleHDA (OpenCore Injection, System Volume Untouched)
+
+Project: <https://github.com/laobamac/SimpleHDA>
+
+Reinstalling `AppleHDA` into `/S/L/E` breaks the Sealed System Volume, requires disabling SIP, and breaks on updates.
+
+**SimpleHDA injects the original `AppleHDA` payload through OpenCore**, leaving the system volume completely untouched.
+
+> **Subsequent change**: Starting in driver 2.7, NullMoth also ships a Tahoe audio driver (`NMXAudio.kext`).
+> In practice it took over ALC245 analog output (`Manufacturer: NullMoth` in `system_profiler SPAudioDataType`), while SimpleHDA + AppleALC remain loaded and functional. Both coexist, with default output routed through `Realtek ALC245 (Analog)`.
+
+## Installation
+
+```
+1. Place SimpleHDA.kext in EFI/OC/Kexts/
+2. Kernel → Add order: Lilu → AppleALC → SimpleHDA
+3. DeviceProperties:
+   PciRoot(0x0)/Pci(0x8,0x1)/Pci(0x0,0x6) → layout-id = 11
+4. boot-args needs keepsyms=1 (already present)
+```
+
+Requirements: Lilu ≥ 1.7.1, AppleALC, and a valid `layout-id`.
+
+## ALC245 Layouts
+
+In AppleALC 1.9.9, ALC245 only has layouts **11 / 12 / 13**:
+
+- 11: Works (clean output, incomplete pin labels)
+- 12 / 13: Break output on macOS 15
+
+---
+
+# 7. Battery & Charging Status
+
+HP's DSDT `_PSR` reads an EC field (`R400`) that never asserts, so AC status must be derived manually.
+
+## SSDT-AC
+
+Derives AC power status from EC `R830` bit 15 and takes over `_Q20` notifications.
+
+## ACPI Renames
+
+```
+ACPI → Patch:
+  _PSR → XPSR   (requires SSDT-AC.aml)
+  _Q20 → XQ20   (requires SSDT-AC.aml)
+ACPI → Add:
+  SSDT-AC.aml
+```
+
+Verification:
+
+```bash
+pmset -g batt
+# Now drawing from 'AC Power'
+# -InternalBattery-0  77%; charging; 0:31 remaining present: true
+```
+
+> **Behavior differences between macOS 26 and 15:**
+>
+> - ✅ **Real-time charging updates**: plugging/unplugging AC immediately updates charge level and status (15 had a ~60 s polling lag)
+> - ⚠️ However, the **"Power Adapter Connected"** indicator text no longer displays—`ExternalConnected` in `ioreg` is still `Yes`, only the UI text is omitted
+>
+> This is a side effect of `AppleSmartBattery` changes in macOS 26 and does not affect actual charging.
+
+---
+
+# 8. Windows Dual-Boot & Ubuntu Triple-Boot
+
+## Windows Dual-Boot Principle
+
+```
+Firmware → EFI/Microsoft/Boot/bootmgfw.efi   (replaced with OpenCore BOOTx64.efi, 24,576 bytes)
+         → OpenCore menu
+         → Selecting Windows jumps via BlessOverride to bootmgfw-orig.efi (original loader, 3,086,680 bytes)
+```
+
+## Steps
+
+1. Back up the original `bootmgfw.efi` as `bootmgfw-orig.efi`
+2. Replace `bootmgfw.efi` with OpenCore's `BOOTx64.efi` (24,576 bytes)
+3. Add an entry to `config.plist → Misc → BlessOverride`:
+
+```
+\EFI\Microsoft\Boot\bootmgfw-orig.efi
+```
+
+## Ubuntu: Skip GRUB and Let OpenCore Boot the Kernel Directly
+
+Installing Ubuntu introduces two issues with one shared root cause:
+
+1. macOS stops booting (halts at `Halting on critical error`);
+2. Selecting Ubuntu in OC goes through an extra GRUB menu with the wrong icon.
+
+**Root cause**: Ubuntu's installer overwrites `EFI/Boot/bootx64.efi` with its own shim (966,768 bytes, identical to `EFI/ubuntu/shimx64.efi`). Firmware then boots shim → GRUB without ever loading OpenCore; when GRUB launches macOS's `boot.efi`, OC's `boot\System\Library\KernelCollections\...` volume prefix does not exist, causing `Halting on critical error` right after `LD.LKC|R.2`.
+
+**Solution** (add two drivers early in `UEFI → Drivers`):
+
+```
+Ext4Dxe.efi        40,960 B   ← reads ext4
+OpenLinuxBoot.efi  69,632 B   ← auto-discovers kernel + initrd
+```
+
+Delete the manual `Misc → Entries` item pointing to `\EFI\ubuntu\grubx64.efi`, and OC will discover the Linux kernel automatically. To customize the entry name and icon, write a BLSpec entry on the **ext4 root**:
+
+```bash
+# Run inside Ubuntu (/boot resides on the ext4 root)
+sudo mkdir -p /loader/entries
+cat <<EOF | sudo tee /loader/entries/ubuntu.conf
+title Ubuntu
+version 7.0.0-44-generic
+linux /boot/vmlinuz-7.0.0-44-generic
+initrd /boot/initrd.img-7.0.0-44-generic
+options root=PARTUUID=<your root partition PARTUUID> ro quiet splash
+EOF
+
+sudo cp /boot/efi/EFI/OC/Resources/image/Acidanthera/GoldenGate/Ubuntu.icns /.VolumeIcon.icns
+echo Ubuntu | sudo tee /.contentFlavour
+```
+
+Four pitfalls:
+
+- **Clone full driver entry fields**: writing only `Path/Enabled/LoadEarly/Arguments` makes `ocvalidate` fail with `Missing key Comment` / `HideVerbose` (`Serialisation returns 5 errors`);
+- **`RequestBootVarRouting` does not exist in OC 1.0.8**: placing it in `Misc → Boot` or `Misc → Security` yields `No schema for ...`;
+- **BLSpec must live on the ext4 root, NOT the ESP**: putting it on the ESP causes OC to read it first and fail looking for `/boot/vmlinuz-...` (`LNX: /boot/vmlinuz-... not found`), breaking the entry;
+- **Do not clear the `USE_VOLUME_ICON` bit in `PickerAttributes`**: `.VolumeIcon.icns` in Preboot is the sole source of the macOS icon; clearing this bit reverts macOS to a generic icon.
+
+Another easily misdiagnosed quirk: warm-rebooting from Ubuntu after **changing the display refresh rate** causes macOS to hang at the Apple logo or hit `Halting on critical error`. Leaving the refresh rate untouched—or doing a full **power-off** (true ACPI S5)—avoids it completely. Refresh rate is transient GPU/panel state that is not reset by a warm reboot.
+
+## Two Windows Dual-Boot Pitfalls
+
+- **`Misc → Entries` only accepts UEFI device paths**; writing file paths triggers an invalid path error. Use `BlessOverride` for file paths.
+- If a copied EFI has an empty `BlessOverride`, Windows disappears from the OpenCore picker.
+
+---
+
+# 9. Two General OpenCore Pitfalls (That Cost Us Hours)
+
+## ① `NVRAM → Add` Never Overwrites Existing Variables
+
+OpenCore logs this explicitly:
+
+```
+OCVAR: Setting NVRAM 7C436110-...:boot-args - ignored, exists
+```
+
+**It only writes missing keys.** To make `config.plist` `boot-args` take effect, you must also list the key in `NVRAM → Delete`:
+
+```xml
+<key>NVRAM</key>
+<dict>
+  <key>Add</key>    <dict> ... boot-args = "-v ... your args" ... </dict>
+  <key>Delete</key> <dict> ... <array><string>boot-args</string></array> ... </dict>
+</dict>
+```
+
+Otherwise the kernel keeps receiving stale values left in NVRAM—we spent hours debugging "config edits not taking effect" because of this.
+
+## ② `MinKernel` / `MaxKernel` Use Darwin Versions, Not macOS Versions
+
+| macOS | Darwin |
+|---|---|
+| 15 Sequoia | 24.x |
+| **26 Tahoe** | **25.x** |
+
+To restrict a kext to macOS 26+, write `MinKernel = 25.0.0`; `26.0.0` will never match.
+
+---
+
+# 10. Built-in Microphone: Custom ACP6x PDM Driver (Kext + HAL Plugin)
+
+> Full source and detailed design live in a dedicated repo: <https://github.com/Game-5040/acp6x-pdm-macos>
+> This section summarizes the conclusions, key measurements, and pitfalls.
+
+## Symptom: The Microphone Is Not Wired to the Audio Codec
+
+- Recording captures only noise floor; speaker audio bleeds into the waveform (loopback/output mistaken for input)
+- Works normally under Windows
+- ALC245 input nodes exist in macOS, but measured peak = **0.000275** (pure noise)
+
+Three pieces of evidence prove the mic is attached to the AMD ACP6x rather than the Realtek codec:
+
+1. **BIOS never configured DMIC on the codec**: AppleALC layouts 11/12/13 do not write `ConfigData`, and reading `0x12 = 0x411111f0` (unconnected) is the BIOS default; DMIC-connected codecs report `0x90a60130`.
+2. **AMD ACP present in DSDT**: `Device (ACP) { _HID "AMDI0063" }`, plus `HID0` (`AMDI0063`, `_CRS` at `0xFEC13000/0x200`).
+3. **Windows Device Manager**: Microphone sits under **AMD Audio CoProcessor**.
+
+## Why No Existing Driver Worked
+
+- [`AMDMicrophone`](https://github.com/qhuyduong/AMDMicrophone) only supports Renoir (ACP3x); it checks `if (revisionId == 0x1)`, while our ACP revision is **`0x62`**, immediately returning `NULL`
+- Checked 15 forks—none added newer ACP generations
+- [`acp6x-omen-dkms`](https://github.com/NevetScar/acp6x-omen-dkms) is a **Linux** patch for the exact same laptop (board `8F06`), unusable on macOS directly—but an ideal hardware blueprint
+
+## Step 0: Prove the Hardware Can Record (Phase 0)
+
+Installing that DKMS patch on Ubuntu let `arecord` capture clear voice immediately (with an initial pop). This step is vital: **before writing a line of macOS code, confirm the hardware + clock + power chain works.**
+
+Correction to an earlier misread: `0x1242C04` in `acp6x_chip_offset_byte.h` is an **absolute address**; Linux's `acp6x_readl(base + REG)` subtracts `ACP6x_PHY_BASE_ADDRESS (0x1240000)`, so the real MMIO offset is **BAR0 + 0x2C04**. The 256 KB BAR is plenty—the earlier belief that registers lay 18 MB outside the BAR came from misreading the header.
+
+## Read-Only Probe First
+
+`probe/ACPProbe.kext` is a staged read-only probe (`stage 0` reads PCI config space only; `stage 1/2` touch MMIO). Readings on this laptop:
+
+```
+stage 0: revision=0x62  vendor=0x1022 device=0x15e2
+         classcode=0x048000  barPhys=0xFC980000  barLen=0x40000
+stage 1: pinConfig=4      pgfsmStatus=0
+stage 2: PDM_CLKDIV=192   WOV_CLK_CTRL=1   DECIMATION=2
+         NO_OF_CHANNELS=1 MISC_CTRL=0      PDM_ENABLE=0   DMA_ENABLE=0
+         RINGBUFADDR/SIZE/WATERMARK=0  ATU_BASE/PAGE=0  SCRATCH_REG_0=0x427C00C3
+```
+
+Two key conclusions:
+
+- `pinConfig = 4` is **not** in Linux's `ACP_CONFIG_{0,1,2,3,9,15}` allowlist → BIOS already configured ACP for PDM/DMIC mode, so no pin re-muxing is needed;
+- `pgfsmStatus = 0` = `ACP_POWERED_ON` → **ACP is already powered on; no power-up sequence is needed** (Linux's entire `acp_init()` can be dropped).
+
+## Three Hurdles (All With Misleading Error Messages)
+
+1. **`_kmod_info`**: Without Xcode, `ld -kext` does not synthesize this symbol, and OC only reports `Prelinked injection ... - Invalid Parameter` (the true error is `Kext->Context.VirtualKmod == 0` → `EFI_UNSUPPORTED`, collapsed into `EFI_INVALID_PARAMETER` upstream). Fix: hand-write the 196-byte `KMOD_INFO_64_V1` struct with `pragma pack(4)`, `info_version=1`, `id=0xffffffff`, `name[64]`, `version[64]`, `reference_count=-1`, and `start/stop` pointing to stubs; **name the C symbol `kmod_info`** (writing `_kmod_info` emits `__kmod_info`).
+2. **`Info.plist` dependencies**: Missing `com.apple.iokit.IOPCIFamily` or `com.apple.kpi.unsupported` (or setting `kpi.*` versions to `8.0.0`) triggers the **exact same** `Invalid Parameter` error in OC. Copying dependencies from a known-working injected kext resolved it.
+3. **Writing hardware in `start()` = instant power-off**: Writing PTE entries inside `start()` caused an instant black-screen power-off at the boot progress bar with **no panic log** (Machine Check Exception on AMD, not a software panic). Final design: `start()` only calls `IOService::start`, fetches BAR length, and calls `registerService()`; all register writes are triggered by userspace methods.
+
+## DMA & Sampling
+
+- 32 KB ring, 8 KB period, 4 MB contiguous buffer; PTE table written at `ACP_SCRATCH_REG_0` (`ATU_BASE_ADDR_GRP_1 = 0x03800000 | BIT(31)`, 4 KB pages, 8-byte low/high PTE per page)
+- **`ACP_WOV_PDM_NO_OF_CHANNELS` must be set to `0` (`TWO_CH`)**, with `DECIMATION_FACTOR = 2`; firmware leaves it at `1`, causing hardware to emit 4×32-bit frames (channels 3–4 stuck at `0x80000000`)
+- Issuing `FIFO_FLUSH` + 20 ms delay before enable and discarding the first 200 ms of samples eliminates the startup pop
+- Audio format is **S32_LE / 2ch / 48 kHz** with a massive DC offset (Left -0.138, Right -0.424 FS), requiring high-pass filtering; sample-to-sample deltas are much smoother than absolute values, confirming genuine 32-bit samples rather than 16/24-bit
+
+## Userspace DSP (HAL Plugin)
+
+`ACPMicPlugin.driver` is an input-only `AudioServerPlugIn`: 2ch / 48 kHz / float32, reading from the 4 MB ring according to `writeBytes` increments. Signal chain:
+
+```
+90/180 Hz 2nd-order HPF → 1st-order DC blocker → 3.5 kHz presence (+7 dB)
+→ speech-envelope AGC (target 0.10) → noise gate (open 2.5×, close 1.4×, hangover 320 ms)
+→ tanh soft limiter → gain
+```
+
+Critical DSP pitfalls:
+
+- **1st-order HPF `1/(1-R)` gain is 2000×**: feeding raw `x` into the previous-stage history variable creates a `-2000 × DC` steady state that crushes voice completely (looks like "no audio recorded" even while kext `writeBytes` advances);
+- **Per-block AGC sounds muddy**: rapid pumping between syllables creates muffled speech; switching to a speech-envelope tracker (fast attack, slow release) cleaned it up;
+- **Clipped sentence endings come from closing the gate too quickly**: add hysteresis + 320 ms hangover;
+- **Hardware clock discipline**: `GetZeroTimeStamp` must be disciplined by kext `writeBytes`, otherwise host-clock vs PDM-clock drift eventually produces `kIOReturnIsoTooOld` on every IO cycle.
+
+Measured (10 s recording): speech **-18.7 dBFS**, silence **-45.0 dBFS**, SNR **26.3 dB**, peak -5.0 dBFS, zero clipping.
+
+## Siri's Gate: A Data Source Named `'imic'`
+
+The mic recorded fine in system apps, browsers, and Dictation, yet Siri stayed stuck on "Connecting to microphone". Checking TCC was a dead end: `corespeechd` holds `com.apple.private.tcc.allow` and logged `Auth:Allowed (Entitled)`.
+
+The actual gate is documented in [LatSOFAudio](https://github.com/shubhambanekar/LatSOFAudio)'s `ARCHITECTURE.md` ("Siri's microphone gate"):
+
+- `+[AVVCAudioDeviceManager IsDeviceBuiltIn:]` returns true ONLY if transport is `'bltn'` **AND the first item of input-scope `kAudioDevicePropertyDataSources` (`'ssc#'`) is `'imic'`**;
+- CoreSpeech routes by transport type; `'bltn'` devices must report `'imic'`/`'emic'` or routing evaluates to nil—even when recording works perfectly;
+- `'usb '`, `'blue'`, and `'line'` bypass this check (which is why USB/BT mics always work).
+
+Key implementation detail: **you cannot answer `'ssc#'` directly on the device object**. `coreaudiod` synthesizes `'ssrc'` and `'ssc#'` by discovering a `'dsrc'` (`kAudioDataSourceControlClassID`) control inside the device's `kAudioObjectPropertyControlList`; answering directly on the device returns `'who?'` (`kAudioHardwareUnknownPropertyError` = 2003332927). You must expose a control object:
+
+```
+kObjectID_DataSource_Input = 6
+  BaseClass     = 'slct'   (selector control)
+  Class         = 'dsrc'   (data source)
+  AvailableItems= ['imic']
+  CurrentItem   = 'imic'
+  ItemKind      = 'dsrc'
+```
+
+Also update the device's `ControlList` from 2 to 3 items (including `ACPMic_ControlDataSize`'s `2 * sizeof(AudioObjectID)`—updating only the getter without updating size produces `size=8` while returning 3 IDs). Once updated, `DataSource('ssrc')` returns `'imic'`, `DataSources('ssc#')` returns 1 item, and **Siri immediately accepts it**.
+
+## Installation
+
+```bash
+# 1) kext (add an entry to config.plist Kernel → Add first)
+cd capture && ./build.sh
+sudo ../tools/install-capture.sh install     # backs up config, verifies files, runs ocvalidate, auto-rollback on error
+# Reboot
+
+# 2) HAL plugin (no reboot needed)
+cd ../plugin && ./build.sh
+sudo ./install.sh                            # copies to /Library/Audio/Plug-Ins/HAL/ and restarts coreaudiod
+```
+
+Verification:
+
+```bash
+ioreg -rc ACPCapture -l | grep -E 'writeBytes|dmaEnable|ticks'
+# writeBytes should increment, dmaEnable=3, ticks should increment; static values mean DMA did not start
+
+system_profiler SPAudioDataType | grep -A3 "AMD ACP PDM"
+# Should list AMD ACP PDM Microphone (2 ch / 48000)
+
+sudo ./tools/acpcap/acpcap 5 /tmp/test.wav   # direct 5-second capture
+```
+
+---
+
+# 11. Unresolved: Sleep
+
+- Firmware FADT only declares **Modern Standby** (`LOW_POWER_S0_IDLE_CAPABLE = 1`), no S3
+- `pmset -g log` shows `Sleep/Wakes since boot = 0`
+- No S3 toggle exists in BIOS
+
+macOS requires legacy S3 sleep; unsolvable on this firmware.
+
+---
+
+# 12. Final Configuration Reference
+
+## boot-args
+
+```
+-amfipassbeta -vi2c-force-polling revpatch=sbvmm,cpuname nvfb=1 nvaccel=1 nvfbheads=4
+-nvkmsnosmooth amfi_get_out_of_my_way=0x1 amfi=0x80 ipc_control_port_options=0 gfxrst=4
+mtkfe=native mtknativeif=1 nvrmacpibl=1 revcpu=1 nvfbhidpi=1
+```
+
+| Argument | Purpose |
+|---|---|
+| `nvfb=1 nvaccel=1 nvfbheads=4` | NullMoth graphics framebuffer & acceleration |
+| `nvrmacpibl=1` | **Hardware backlight** |
+| `gfxrst=4` | Disables WhateverGreen boot screen copy (prevents panic at login) |
+| `amfi=0x80` | Disables AMFI (for unsigned kexts) |
+| `mtkfe=native mtknativeif=1` | Forces MediaTek Wi-Fi onto native IO80211 frontend |
+| `revpatch=sbvmm,cpuname` + `revcpu=1` | RestrictEvents: custom CPU name (see Section 17) |
+| `nvfbhidpi=1` | HiDPI "Looks like" resolutions (see Section 18) |
+
+> Verbose debugging flags `-v debug=0x100 keepsyms=1` are **not** needed for daily use. Toggle them in one command with [`tools/boot-verbose/boot-verbose.sh`](tools/boot-verbose/boot-verbose.sh):
+> `./boot-verbose.sh on|off|status|persist`, where `persist` writes the current value into `config.plist` and removes it from `NVRAM → Delete`.
+
+## Kexts (35 Entries, in Load Order)
+
+```
+Lilu → AMFIPass → AppleMCEReporterDisabler → BrightnessKeys → ECEnabler
+→ NVMeFix → RealtekRTL8111 → RestrictEvents → VirtualSMC → SMCBatteryManager
+→ SMCLightSensor → USBToolBox → UTBDefault → VoodooI2C(+PlugIns) → VoodooI2CHID
+→ VoodooPS2Controller(+PlugIns) → WhateverGreen → NVRM → NVRMFB → NVRMAGDC
+→ NVAccel → WTLWireless → WTLWireless.Native → WTLWireless.Bt
+→ BlueToolFixup → LegionBtFix → AppleALC → SimpleHDA
+```
+
+## ACPI
+
+```
+Add:    SSDT-EC.aml, SSDT-PLUG-ALT.aml, SSDT-USB-Reset.aml, SSDT-USBX.aml,
+        SSDT-XOSI.aml, SSDT-AC.aml
+Patch:  _OSI → XOSI, _PSR → XPSR, _Q20 → XQ20
+```
+
+## NVRAM (`7C436110-AB2A-4BBB-A880-FE41995C9F82`)
+
+```
+boot-args                          see above
+bluetoothExternalDongleFailed      <00>
+bluetoothInternalControllerInfo    <0000000000000000000000000000>
+4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:revcpuname
+                                   "AMD Ryzen 9 9955HX 16-Core Processor"
+```
+
+## Bootloader: Replacing 1401's DEBUG Build with Official RELEASE
+
+The EFI generated by 1401 ships a **DEBUG build** of `OpenCore.efi` (`872,448` bytes, version string `DBG-109-2026-10-19`). It prints a dozen `OC:` banner lines to the screen **before** even reading `config.plist`:
+
+```
+OC: Starting OpenCore...
+OC: Loaded configuration of 62798 bytes
+OCS: Missing key Base, context <Patch>!
+OC: Watchdog status is 0
+```
+
+Those lines come from OpenCore's early initialization and **cannot be suppressed via `Misc → Debug → Target`** (`Target` only takes effect after the logging subsystem initializes, around line 15+). The only way to silence them completely is swapping to a RELEASE build:
+
+```
+1. Download OpenCore-1.0.8-RELEASE.zip and take X64/EFI/OC/OpenCore.efi (626,688 bytes)
+2. Replace BOOTx64.efi / OpenRuntime.efi / OpenCanopy.efi / ResetNvramEntry.efi from the SAME release
+   (mismatched versions will be rejected; replace them as a matching set)
+3. Run ocvalidate beforehand and clean up all config warnings/errors
+```
+
+`Misc → Debug → Target` bitmask reference:
+
+| Bit | Destination |
+|---|---|
+| `0x01` | Log file |
+| `0x02` | **On-screen console** |
+| `0x04` | DataHub |
+| `0x08` | Serial port |
+| `0x40` | Non-volatile file |
+
+This machine uses `65` (`0x41` = file + logging, screen output disabled). After swapping to RELEASE, `opencore-*.txt` only contains `AAPL:` lines written by `boot.efi`.
+
+Full swap script: [`tools/oc-release-swap/install.sh`](tools/oc-release-swap/install.sh) (backs up the entire `EFI` before touching anything and creates `rollback.sh`).
+
+---
+
+# 13. Troubleshooting Quick Reference
+
+| Symptom | Cause | Solution |
+|---|---|---|
+| Software Update "Failed to prepare update" | GPU driver not parked, GPU BAR too large | Run 1401's "Prepare this Mac for Tahoe" |
+| Installer hangs at "Less than a minute" | Same as above | Same as above |
+| macOS 26 shows cursor only, black screen | NVIDIA driver not in Auxiliary Kernel Collection | Rebuild kernel collection inside 26 (see Section 2) |
+| `config.plist` `boot-args` changes ignored | `NVRAM → Add` does not overwrite existing keys | Also register `boot-args` under `NVRAM → Delete` |
+| Newly added kext does not load on 26 | `MinKernel` set to `26.x` | Use Darwin version `25.0.0` |
+| Wi-Fi appears only as Ethernet `en1` | Missing `mtkfe=native mtknativeif=1` | Add to `boot-args` |
+| Bluetooth turns itself off after 5 s | Missing two NVRAM keys / missing LegionBtFix | See Section 5 |
+| Windows missing from OC picker | Empty `BlessOverride` | Add `\EFI\Microsoft\Boot\bootmgfw-orig.efi` |
+| `Misc → Entries` rejects path | Entries only accepts UEFI device paths | Use `BlessOverride` instead |
+| No sound on macOS 26 | `AppleHDA` removed by Apple | SimpleHDA + AppleALC + layout 11 |
+| Microphone records only static | Mic is on AMD ACP6x, not ALC245 codec | Custom ACP6x PDM driver (see Section 10) |
+| macOS hits `Halting on critical error` after Ubuntu install | Ubuntu's shim overwrote `EFI/Boot/bootx64.efi`; GRUB launched `boot.efi` | Restore OC `bootx64.efi` (24,576 B) and boot Linux directly via `OpenLinuxBoot` |
+| OC reports `Prelinked injection ... - Invalid Parameter` | ① Missing `_kmod_info` in kext; ② `Info.plist` missing `com.apple.iokit.IOPCIFamily` / `com.apple.kpi.unsupported` | Hand-write `_kmod_info`; copy `OSBundleLibraries` from a working injected kext |
+| Instant power-off during boot with custom kext (no panic log) | Writing ACP registers / PTE table in `start()` triggers MCE before ACP is ready | Defer all hardware writes to userspace-invoked methods |
+| OpenLinuxBoot logs `LNX: ... not found` | BLSpec `.conf` placed on ESP | Place only on ext4 root (`/loader/entries/`) |
+| Siri stuck on "Connecting to microphone" while recording/Dictation work | Siri requires `'bltn'` transport with `'imic'` data source | Expose `'dsrc'` data source control in HAL plugin (see Section 10) |
+| CPU displays as `16-Core Intel Xeon W` or `Unknown` | Derived from Apple's SMBIOS Type 131 table (no AMD entries) | RestrictEvents: `revpatch=…,cpuname` + `revcpu=1` + NVRAM `revcpuname` (see Section 17) |
+| Brightness resets to 100% after reboot | Driver does not save brightness; `brightness` property is a dummy, real control is `linear-brightness` | Read/write `linear-brightness` + two LaunchDaemons (see Section 3 "Persistence") |
+| Recovery / `1401:` tools suddenly clutter OC picker | 1401 reset `HideAuxiliary` and added two non-auxiliary tools | Set `HideAuxiliary = true` and mark tool entries `Auxiliary = true` |
+| Saved Wi-Fi network spins and fails to join | Stale saved state (password/PMK/private MAC) mismatches new driver | **Forget This Network** in System Settings and reconnect; disable "Private Wi-Fi Address" if needed |
+| Bluetooth disconnects and toggles off/on | Firmware loader 0.2.2 reset-loop bug (`bluetoothd` repeated SIGBUS) | Upgrade to **0.2.4+** (0.2.3 fixed auto-off, 0.2.4 fixed reset loop; merged into `WTLWireless.Bt` from 0.15.0) |
+| Clicking iPhone hotspot in Wi-Fi menu does nothing / network not found | Legacy build (no AWDL): menu entry is Instant Hotspot, and `airportd` cannot see iPhone 5 GHz hotspot | Use PR #17 AWDL build; on legacy builds drop to 2.4 GHz via [`tools/wifi/wifi-join.sh`](tools/wifi/wifi-join.sh) |
+| Slow Wi-Fi scans / missing 5 GHz SSIDs | `setCOUNTRY_CODE` logged only; country stays `XZ`, forcing passive DFS scans | Pin router 5 GHz to channels 36–48 or 149–161 (avoid 52–144) |
+| `diskutil mount disk0s1` fails after hard power-off even though `fsck_msdos` passes | Dirty FAT bit left by abrupt power-off | Run `sudo diskutil repairVolume disk0s1` then mount; filesystem is intact |
+| Self-compiled kext injects `Success` and passes `probe`/`start`, yet device never appears | Hand-linked binary (CLT + MacKernelSDK + hand-written `_kmod_info`) behaves nondeterministically at `IOHIDDevice` | Install full Xcode and build with `xcodebuild` |
+| Wi-Fi menu vanishes & Bluetooth crashes after macOS update | Native ABI allowlist mismatch and outdated `LegionBtFix` | Update to `WTLWireless` 0.15.0 (3 kexts, main first) + `LegionBtFix` 0.3.0 |
+| All non-default Display resolutions look blurry | Those are 1× modes; HiDPI requires integer 2× rasters | Pick entries without "(low resolution)" or use BetterDisplay |
+| Added `nvfbhidpi=1` with no effect | OpenCore does not overwrite existing `boot-args` | Add `boot-args` to `NVRAM → Delete`, or use `sudo nvram boot-args=...` |
+| Shutdown turns into reboot | Ruled out WOL / USB wake / PMEE / RTC; **unplugging external USB allows clean shutdown** | Solved via `S5UsbKill.kext` (see Section 20); driver 2.9 also added #488 |
+| ~15 `OC:` lines always print before boot regardless of `Target` | 1401's `OpenCore.efi` is a DEBUG build printing before log init | Replace with official 1.0.8 RELEASE (see Section 12) |
+| Screen still logs after editing `Target` | Bit `0x02` controls on-screen console output | Set `Target = 65` (`0x41`: file + logging, console off) |
+| `ocvalidate` reports `Missing key Base, context <Patch>!` | `ACPI → Patch` entry missing `Base` / `BaseSkip` | Add both keys (`""` and `0`) |
+| `ocvalidate` flags illegal characters in comments | Non-ASCII (Chinese) characters in `Kernel → Add` `Comment` | Use ASCII comments; ensure `No issues found` before rebooting |
+| Rendering artifacts on some system icons | Layer/atlas misalignment under default glass icon style; still present in 3.1 (not #363) | Switch icon & widget style to "Clear" as a workaround |
+| `Reset NVRAM` / `Recovery` vanished completely even with Spacebar | `ResetNvramEntry.efi` was disabled instead of using `HideAuxiliary` | Re-enable the driver (`Enabled=true`) and hide with `HideAuxiliary=true` |
+| Only one USB-A port works after 1401 USB mapping | 1401 used class names (`AppleUSB20XHCIPort`) as port keys, overwriting the second port on each controller | Rename keys manually to `HS01/SS01/HS02/SS02` and restore missing ports (see Section 15) |
+
+---
+
+# 14. Reference Projects
+
+| Project | Purpose |
+|---|---|
+| [xiaoyizpast/Hackintosh-OMEN-8f06](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06) | **Upstream for same board & CPU** (MIT): EC register map, `ECFanPMIO` `kern.ecfan*`/`kern.cppc*` interfaces, `fan` CLI & curve design; foundation for Section 22 |
+| [nullmoth/1401](https://github.com/nullmoth/1401) | One-click NVIDIA Hackintosh utility (including Tahoe upgrade prep) |
+| [nullmoth/nvidia-macos-driver](https://github.com/nullmoth/nvidia-macos-driver) | NVIDIA Metal driver |
+| [watchthelight-labs/WTLWireless](https://github.com/watchthelight-labs/WTLWireless) | MT7925 Wi-Fi + native menu + Bluetooth firmware (0.15.0 all-in-one) |
+| [watchthelight-labs/WTLLegionBtFix](https://github.com/watchthelight-labs/WTLLegionBtFix) | `bluetoothd` patch (0.3.0, instruction-window matching) |
+| [laobamac/SimpleHDA](https://github.com/laobamac/SimpleHDA) | Restores AppleHDA on Tahoe |
+| [acidanthera/AppleALC](https://github.com/acidanthera/AppleALC) | Audio layouts |
+| [acidanthera/BrcmPatchRAM](https://github.com/acidanthera/BrcmPatchRAM) | BlueToolFixup |
+| [NevetScar/acp6x-omen-dkms](https://github.com/NevetScar/acp6x-omen-dkms) | Linux ACP6x mic patch for the same laptop (unusable on macOS, blueprint for register sequence & DMI bypass) |
+| [Game-5040/acp6x-pdm-macos](https://github.com/Game-5040/acp6x-pdm-macos) | **Custom macOS driver for this laptop's built-in mic** (kext + HAL plugin, Section 10) |
+| [Game-5040/gputemp-macos](https://github.com/Game-5040/gputemp-macos) | **Custom macOS GPU temperature driver** (reads Blackwell THERM, publishes `TG0D`/`TG0P`, Section 2) |
+| [Game-5040/s5usbkill-macos](https://github.com/Game-5040/s5usbkill-macos) | **Clean shutdown kext** (PM tree + `systemWillShutdown`, Section 20) |
+| [shubhambanekar/LatSOFAudio](https://github.com/shubhambanekar/LatSOFAudio) | Intel SOF HAL plugin; `ARCHITECTURE.md` ("Siri's microphone gate") explains the `'imic'` requirement |
+| [DexterSLamb/CmlSOFAudio](https://github.com/DexterSLamb/CmlSOFAudio) | Same (Comet Lake); clean reference for `IODMACommand` + userspace `IOConnectMapMemory64` |
+
+---
+
+# 15. USB Port Mapping
+
+## Why It Matters
+
+macOS allows at most **15 ports per XHCI controller**, and **internal devices must be marked type `255`** (Internal); otherwise macOS treats them as removable, affecting Bluetooth, webcam, and power management.
+
+This laptop has only 9 ports across three controllers, so the port limit is not hit—the main benefit is accurately marking internal ports and connector types.
+
+## Tool: 1401's Built-in "USB ports" Tab
+
+`1401.app` → **USB ports** tab:
+
+1. Click `Start` to listen
+2. Plug a USB 3 device into every physical port (USB-C in both orientations); ports turn green once recorded
+3. Assign each port's connector type and click `Write the map`
+
+Under the hood this writes `USBToolBox.kext` + `UTBMap.kext` (`com.dhinakg.USBToolBox.kext`).
+
+> **Do not use CorpNewt's USBMap**: known issues on macOS 26—[USB 3.0 drops to 2.0 speed](https://github.com/corpnewt/USBMap/issues/69) and [port definitions are not updated for 26](https://github.com/corpnewt/USBMap/issues/66).
+
+## A 1401 Bug (Must Be Fixed Manually)
+
+1401 writes **class names** as port dictionary keys:
+
+```
+AppleUSB20XHCIPort  →  port 2
+AppleUSB30XHCIPort  →  port 4
+```
+
+The **second USB 2 port on the same controller overwrites the first**, so only "1 USB2 + 1 USB3" survive per controller and the remaining physical ports die (only one USB-A works).
+
+**Fix**: Rename the port keys inside `UTBMap.kext/Contents/Info.plist` to unique identifiers (`HS01`/`SS01`/`HS02`/`SS02`) and add back the overwritten ports.
+
+## Measured Port Table for This Laptop
+
+Obtained by reading `locationID` while plugging/unplugging devices:
+
+| Physical Port | Controller | USB3 Port | USB2 Port | Type |
+|---|---|---|---|---|
+| USB-C | XHC0 (`15B6`) | 3 | 1 | `9` USB-C (with switch) |
+| USB-A ② | XHC0 (`15B6`) | 4 | 2 | `3` / `0` |
+| USB-A ① | XHC1 (`15B7`) | 3 | 1 | `3` / `0` |
+| USB-A ③ | XHC1 (`15B7`) | 4 | 2 | `3` / `0` |
+| Internal Hub (BT / Webcam / Keyboard) | XHC2 (`15B8`) | — | 1 | `255` Internal |
+
+Deriving controller and port number from `locationID`:
+
+```
+controller = locationID & 0xFF000000
+port       = (locationID >> 20) & 0xF
+```
+
+## Connector Type Codes
+
+| Value | Meaning |
+|---|---|
+| `0` | USB 2.0 Type-A |
+| `3` | USB 3 Type-A |
+| `8` | USB-C (USB2 only) |
+| `9` | USB-C (with switch, same port both orientations) |
+| `10` | USB-C (without switch, different ports per orientation) |
+| `255` | Internal |
+
+## Companion Kexts
+
+```
+USBToolBox.kext   Enabled = true    ← injector, must stay enabled
+UTBMap.kext       Enabled = true    ← custom port map
+UTBDefault.kext   Enabled = false   ← generic fallback, disable
+```
+
+## Verification
+
+Out-of-repo helper script `usb-test.py` (live plug/unplug monitor):
+
+```bash
+python3 usb-test.py          # live monitor reporting controller/port/speed/mapping on plug events
+python3 usb-test.py --list   # list connected devices
+python3 usb-test.py --map    # print port map
+```
+
+Sample output:
+
+```
+[12:38:03] Plugged  iPhone  XHC0  Port 1  HighSpeed(USB2 480M)  → Mapped USB-C(switch) (HS01)
+```
+
+## Acceptance Criteria
+
+| Check | Expected |
+|---|---|
+| 3 USB-A ports | USB 3 device reports `SuperSpeed(USB3 5G)` |
+| USB-C both orientations | Both recognized, both map to `XHC0 Port 3/1` |
+| USB2 companion on every port | USB 2 device recognized |
+| Bluetooth | `Chipset: THIRD_PARTY_DONGLE`, survives reboot |
+| After reboot | `UTBMap.kext` loaded and active, Bluetooth ready automatically |
+
+> This machine has no S3 (firmware only supports Modern Standby), so sleep/wake testing does not apply.
+
+---
+
+# 16. Driver Version Management
+
+## Current Versions
+
+| Driver | Version | Source |
+|---|---|---|
+| NullMoth NVIDIA (`NVRM`/`NVRMFB`/`NVAccel`/`NVRMAGDC`) | **3.1** | `nullmoth/nvidia-macos-driver` |
+| NMXAudio (bundled audio) | 1.0.0 | Same as above |
+| WTLWireless (Wi-Fi core) | **0.15.0** | `watchthelight-labs/WTLWireless` |
+| WTLWireless.Native (native frontend plugin) | **0.15.0** | Same as above |
+| WTLWireless.Bt (BT firmware plugin) | **0.15.0** | Same as above |
+| BlueToolFixup | 2.7.2 | Acidanthera (`BrcmPatchRAM`) |
+| LegionBtFix | **0.3.0** | `watchthelight-labs/WTLLegionBtFix` |
+
+## Why Track Versions Closely
+
+Bluetooth on this machine once toggled off and on repeatedly; crash reports showed `bluetoothd` hitting **SIGBUS** in `TxLoop`. The root cause was **MtkBt 0.2.2's reset-loop bug**, directly addressed by 0.2.3 / 0.2.4 release notes:
+
+- 0.2.3 — "Fixes Bluetooth turning itself off after a restart"
+- 0.2.4 — "Stops a reset loop that could freeze USB input"
+
+**Changelogs often describe the exact bug you are hitting**—if symptoms match, upgrade.
+
+## Checking Updates via API (When `github.com` Is Unreachable)
+
+```bash
+for repo in \
+  watchthelight-labs/WTLWireless \
+  watchthelight-labs/WTLLegionBtFix \
+  nullmoth/nvidia-macos-driver ; do
+  echo "== $repo"
+  curl -s "https://api.github.com/repos/$repo/releases/latest" \
+    | grep -E '"tag_name"|"published_at"' | head -2
+done
+```
+
+## Updating Kexts
+
+1. Download the new release and extract `*.kext`
+2. Back up the old bundle: `mv EFI/OC/Kexts/X.kext EFI/OC/Kexts/X.kext.bak-<old-version>`
+3. Copy the new bundle into `EFI/OC/Kexts/`
+4. **No `config.plist` edit needed** as long as `BundlePath` and `ExecutablePath` remain unchanged
+5. Reboot and verify
+
+## Known "Waiting on Upstream" Issues
+
+| Issue | Tracking |
+|---|---|
+| App icon rendering artifacts | `nullmoth/nvidia-macos-driver` issue #89 (`icons-test1` test plugin not merged; still reproduces in 3.1) |
+| GPU temp missing from `PerformanceStatistics` | Driver hardcodes TSENS `0x20460` (returns `0xbadf1100` sentinel on Blackwell); requires modifying `NVAccel`; worked around locally with custom kext (see Section 2 "GPU Temperature") |
+| Wi-Fi country code stuck at `XZ`, slow DFS scans | `setCOUNTRY_CODE` logs only, no boot-arg override |
+| WPA3-SAE / Enterprise 802.1X / AWDL | Upstream feature gaps |
+
+---
+
+# 17. "About This Mac" CPU Name
+
+After installation, System Report → Hardware → Processor Name shows:
+
+```
+Processor Name: 16-Core Intel Xeon W
+```
+
+Whereas the actual CPU is `AMD Ryzen 9 9955HX 16-Core Processor`.
+
+## Cause: Apple's Proprietary SMBIOS Type 131 Table
+
+`PlatformInfo → Generic → ProcessorType` maps into **Apple's proprietary SMBIOS Type 131 table**, not standard SMBIOS processor strings. macOS looks up `(ProcessorType, core count)` in this table:
+
+```
+<0F01> 16 cores → "16-Core Intel Xeon W"
+```
+
+Apple never shipped AMD CPUs, so **no AMD names exist in that table**:
+
+- `0` (auto) makes OpenCore infer `0x0F01` for AMD (family F)
+- Setting an unlisted value (e.g., `65535`) shows `Unknown`
+- Setting `UpdateSMBIOS = false` is too risky (breaks model identity)
+
+Thus **SMBIOS alone cannot fix this**.
+
+## Solution: RestrictEvents CPU Name Patch
+
+[RestrictEvents](https://github.com/acidanthera/RestrictEvents) (already installed) patches the CPU brand string at runtime:
+
+| Parameter | Purpose |
+|---|---|
+| `revpatch=…,cpuname` | Enables custom CPU name patching |
+| `revcpu=1` | Activates brand string override |
+| `revcpuname=<name>` | Custom name (up to 48 characters) |
+
+### Note: Names Containing Spaces Cannot Go in `boot-args`
+
+Because `boot-args` is whitespace-delimited, spaces truncate the value. Pass the string via an **NVRAM variable** instead:
+
+```
+NVRAM → Add → 4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:revcpuname
+                 = "AMD Ryzen 9 9955HX 16-Core Processor"
+```
+
+Final configuration:
+
+```
+boot-args:  ... revpatch=sbvmm,cpuname revcpu=1
+NVRAM:      4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:revcpuname
+```
+
+### Activation Requirement
+
+Because OpenCore's `NVRAM → Add` **only writes missing keys**, an existing `boot-args` entry in NVRAM will block the update—either list `boot-args` in `NVRAM → Delete`, or reset NVRAM once manually (Spacebar at picker → Reset NVRAM).
+
+Resetting NVRAM does not remove OpenCore's `LauncherOption` boot entry or Windows's firmware entry.
+
+---
+
+# 18. HiDPI & Display Scaling
+
+## How to Enable
+
+Two mandatory steps:
+
+**① Add `boot-arg` `nvfbhidpi=1`**
+
+```bash
+# Write to NVRAM (immediate for next boot)
+cur=$(nvram boot-args | sed 's/^boot-args[[:space:]]*//')
+sudo nvram boot-args="$cur nvfbhidpi=1"
+```
+
+Also add it to `config.plist` (`NVRAM → Add → boot-args`) and include `boot-args` under `NVRAM → Delete`, or OpenCore's "do not overwrite existing keys" rule will lose it.
+
+**② Driver version 2.6.3 or newer**
+
+PR #354 in 2.6.3 flags scaled modes with `kDisplayModeValidForHiResFlag` so "Looks like" resolutions appear in Displays (still active in 3.1).
+
+## Verification
+
+```bash
+sudo log show --last boot --predicate 'eventMessage CONTAINS "nvfbhidpi"' | head -3
+```
+
+Expected output:
+
+```
+NVRM-fb: nvfbhidpi: scaled desktops up to 5120x3200 on a 2560x1600 raster
+```
+
+## Usable HiDPI Resolutions on This 2560×1600 Panel
+
+macOS HiDPI requires **pixels = logical × 2**, so only integer 2× rasters are sharp:
+
+| Logical Size | Pixel Raster | Sharpness |
+|---|---|---|
+| **1280×800** | 2560×1600 | ✅ Native 2×, sharpest |
+| 1024×640 | 2048×1280 | ✅ 2× |
+| 800×600 | 1600×1200 | ✅ 2× |
+| 800×500 | 1600×1000 | ✅ 2× |
+| 1440×900 / 1680×1050 | Needs 2880×1800 / 3360×2100 | ❌ Scaled modes not yet exposed by driver |
+
+## Identifying HiDPI Modes in Displays Settings
+
+- Entries without a suffix (e.g., `1280 × 800 (Default)`) = **HiDPI, sharp**
+- Entries marked "(low resolution)" = **1×, blurry**
+
+List actual HiDPI modes exposed by CoreGraphics:
+
+```bash
+clang -O2 -o modes modes.c -framework CoreGraphics -framework CoreFoundation && ./modes
+```
+
+Sample output:
+
+```
+HiDPI 1280x800 (pixels 2560x1600)
+HiDPI 1024x640 (pixels 2048x1280)
+HiDPI count: 9
+```
+
+## Options for Intermediate Scaling
+
+| Option | Notes |
+|---|---|
+| Use 1280×800 | Sharpest, slightly large UI |
+| **BetterDisplay** (free) | Creates a virtual display for arbitrary HiDPI scaling, with slight latency |
+| Wait for driver scaled modes | `nvfbhidpi` allows 2× desktops, but non-integer scaled entries are not yet exposed to macOS |
+
+---
+
+# 19. Trackpad: Why Only Polling Works
+
+## Symptom
+
+A USB mouse moves smoothly, while the built-in trackpad steps/stutters visibly.
+
+## Hardware Path on This Machine
+
+DSDT definition for the trackpad:
+
+```asl
+Name (_HID, "SYNA3533")
+Name (_CID, "PNP0C50")
+I2cSerialBusV2 (0x002C, ..., 0x00061A80, ..., "\_SB.I2CA")
+GpioInt (Level, ActiveLow, ExclusiveAndWake, PullNone, 0x0000, "\_SB.GPIO", 0x00, ...) { 0x0008 }
+```
+
+`\_SB.GPIO` is `AMDI0030` (AMD GPIO), `_CRS` = `Interrupt (Level, ActiveLow, Shared) { 7 }`, i.e., IRQ 7, Pin 8.
+
+`VoodooGPIO` actually **has** AMD support (`VoodooGPIOAMD.cpp`, commit `e0ca3d2e` "Add AMD support", 2023-06), and `ioreg -rc VoodooGPIOAMD` loads and matches `IONameMatched = AMDI0030`. So the problem is not missing support, but broken interrupt execution.
+
+Currently `boot-args` includes `-vi2c-force-polling`: polling cadence is controlled by `VoodooI2CHIDDevice.hpp`'s `INTERRUPT_SIMULATOR_TIMEOUT 5 / _BUSY 2 / _IDLE 50` plus `IOSleep(1)`. A 62-byte packet at 400 kHz takes ~1.44 ms, yielding ~**4.4 ms ≈ 230 Hz** per poll (versus 1000 Hz for a USB mouse)—causing the stepped motion.
+
+## Hardware Facts from a Read-Only Probe
+
+We wrote a zero-write read-only probe kext publishing register readings to IORegistry (`IOLog` does not reach unified log and `dmesg` is unreliable, making IORegistry the only dependable telemetry channel):
+
+```
+masterReg = 0xFF00A000    # bit29 = EOI, always 1 (never missing EOI)
+pin8Reg   = 0x08152B00    # LevelTrig=1 ActiveLow=1 ENABLE=1 MASK=0
+status1   = 0x1F000000    # pin8 is in group 2 (8/4=2)
+```
+
+Counter measurements over 5 seconds of touching:
+
+| Metric | Value | Meaning |
+|---|---|---|
+| `touchRise` | 1 → 115 | Hardware reported 115 touch events |
+| `irqRise` | 1 → 115 | Interrupt status bit rose in exact **1:1 correspondence** |
+| `irqStuckMax` | 10 samples (100 ms) | Never stuck permanently |
+| `masterEOI` | Always 1 | Never starved for EOI |
+
+Conclusion: **the hardware side works perfectly**—both "no IRQ fired" and "lost EOI" hypotheses are disproven.
+
+## Paths Tried That Failed
+
+| # | Change | Result |
+|---|---|---|
+| 1 | PR #22 (add EOI) | System freeze |
+| 2 | `IOSleep(1)` → 0, halve BUSY/IDLE | Worse stutter (bus utilization 33% → 60%+) |
+| 3 | Raise I2C SCL to 1 MHz in ACPI | No improvement; still freezes when combined with #2 |
+| 4 | Switch to `VoodooRMI 1.4.3` (RMI4) | Still `"Interrupt mode" = "Polling"` |
+| 5 | Rewrite `InterruptOccurred` with Linux semantics (re-entrancy guard, skip provider `disableInterrupt` inside handler) | Still freezes |
+
+There were indeed two bugs relative to Linux (both fixed, still insufficient):
+
+```cpp
+// Ported version (buggy): irq was always 0, treating every real IRQ as spurious,
+// and clearing ENABLE (shutting off the IRQ source) instead of MASK
+if (irq == 0) regval &= ~BIT(INTERRUPT_ENABLE_OFF);
+
+// Linux (correct): only mask if pin is not registered as an IRQ, clearing MASK
+if (!gpiochip_line_is_irq(gc, irqnr + i)) regval &= ~BIT(INTERRUPT_MASK_OFF);
+```
+
+Furthermore, `VoodooI2C`'s `handleInterrupt()` immediately calls `nub->disableInterrupt(0)` → `provider->disableInterrupt(0)`, **disabling its own interrupt source from inside its own handler**.
+
+## A Misleading Boot-Log Observation
+
+On boot freezes, the last line visible on screen is:
+
+```
+NVRM-xnu: bar1: placing BAR1 8192 MB 0xfc0000000, BAR3 32 MB ..., root port window ...
+```
+
+This looks like a GPU BAR hang—but **a normal boot ends on the exact same line** (once the GPU takes over the display, console text stops printing). Lesson: **the last visible boot-log line is only where screen output stopped, not where execution froze**; verify hangs via behavior (desktop arrival, Caps Lock, LEDs).
+
+## Attempt to Rebuild `VoodooI2CHID` (Failed)
+
+Idea: bypass GPIO by making polling smarter—**two-stage polling** reading only the 2-byte length prefix first (~0.05 ms at 400 kHz), reading the full 62-byte packet only when non-zero, on a 1 ms cadence (theoretically dropping latency from 4.4 ms to 1–1.5 ms).
+
+The code compiled, but **never ran cleanly** because binary loading failed at the `IOHIDDevice` layer:
+
+| Iteration | Result |
+|---|---|
+| Two-stage polling only | `VoodooI2CDeviceNub` present, 0 `VoodooI2CHIDDevice` instances, nub `busy 17,865 ms` (normal ~500 ms) |
+| Added `probe()` markers | `HIDProbeOK = yes` (descriptor address & descriptor read), still 0 instances |
+| Added `start()` stage markers | Same binary across two boots: once `HIDProbeOK = yes`, once `HIDProbeFail = getHIDDescriptor failed` → race condition |
+| Added retries on descriptor read | `HIDStartStage = fully started`, then `HIDStartFail = IOHIDDevice::start returned false` |
+| Added retries on report descriptor read | **Hangs at progress bar, cannot boot** |
+
+Conclusion: `probe` and `start` succeeded, yet Apple's `IOHIDDevice` rejected the binary due to Apple's proprietary `-lcc_kext` / `kextsymboltool` link pipeline. With only Command Line Tools (`xcrun --find kextsymboltool` missing, no `libcc_kext.a` in SDK), hand-linked binaries are unstable at `IOHIDDevice`. Installing full Xcode and building with `xcodebuild` is a prerequisite before revisiting this.
+
+## Current Status
+
+- Keep `-vi2c-force-polling`: 230 Hz polling, usable though not silky smooth.
+- A true fix requires **also rebuilding `VoodooI2C`**: have the IRQ handler only flag an event, offload I2C transfers to a dedicated thread with a 1 s timeout, and auto-fallback to polling on consecutive timeouts (~0.5–1 day of work, risking hangs on each test).
+- Easiest alternative: **Magic Trackpad 2** (Bluetooth HID with native gestures and Force Touch; the local Bluetooth stack handles standard HID cleanly, as proven by a DualSense controller).
+
+---
+
+# 20. Shutdown Turns Into Reboot: One Kext Hook and Three Disproven Paths
+
+## Symptom
+
+Shutting down with ANY USB device plugged in (mouse, flash drive, etc.): **powers off normally, then powers right back on 1–2 seconds later**. Unplugging all USB devices lets shutdown stay off. Windows on the same laptop shuts down cleanly.
+
+This took a long time because nearly every "obvious" fix failed completely.
+
+## Three Disproven Directions
+
+### 1. ACPI Patching: macOS Never Calls `_PTS` During Shutdown
+
+Following Dortania's [Fixing Shutdown/Restart](https://dortania.github.io/OpenCore-Post-Install/usb/misc/shutdown.html) and OC-little, the classic approach renames `_PTS` to `ZPTS` and intercepts `_PTS(5)` in an SSDT to clear `XHC.PMEE`, set `PMCSR = D3hot`, clear `PME_Status`, and mask GPE0 enable bits.
+
+For this DSDT (`XHC0/XHC1` under `GP17`, `XHC2` under `GP19`, `_PRW` = `GPRW (0x19, 0x03)` / `GPRW (0x1A, 0x03)`), I wrote five SSDT revisions—escalating from clearing PMEE + D3hot all the way to clearing `PME_Status`, masking GPE0 bits 25/26, and editing bridge `_PRW` wake states. **Zero effect.**
+
+A "visible probe" settled it conclusively: inserting four `Sleep (2000)` calls (pure delay, no register writes) at the start of `_PTS(5)` should add an unmistakable 8-second pause to shutdown if `_PTS` runs.
+
+Result: **shutdown duration did not change at all.**
+
+Conclusion: macOS **never calls `_PTS` on shutdown on this machine**, so a dozen rounds of ACPI edits were dead code. Windows is unaffected because Windows's `USBXHCI` driver halts the controllers itself before power-off without relying on firmware `_PTS`.
+
+Two diagnostic pitfalls along the way:
+
+- `Misc → Debug → SysReport = True` produces no `SysReport/` folder on this machine; dump ACPI tables from Ubuntu's `/sys/firmware/acpi/tables/` instead;
+- Parse FADT using ACPI 6.x offsets (`GPE0_BLK` at `0x80`); a 4-byte offset error gives bogus GPE conclusions. Verified values here: `PM1a_CNT_BLK 0x804`, `GPE0_BLK 0x820` (length 8 bytes), `LOW_POWER_S0_IDLE_CAPABLE = 1` (reconfirming no S3).
+
+### 2. USB Mapping: Still Reboots With `UTBMap` Disabled
+
+Conventional AMD Hackintosh wisdom blames USB mapping (standard advice on AMD OS X forums). Disabling `UTBMap.kext`—and even `SSDT-USB-Reset` / `SSDT-USBX`—still rebooted. **Not a USB mapping issue.**
+
+### 3. BIOS: No USB Wake Toggle
+
+The OMEN BIOS exposes no "USB wake / Wake on USB / ErP" setting. Furthermore, plugging in a USB device *after* power-off does not wake the laptop—only having one plugged in *during* shutdown does, ruling out EC/VBUS wake.
+
+## The Working Solution: A Kext Joined Into the Power Management Tree
+
+Invert the approach: since ACPI is never called, register with the kernel shutdown path and disarm xHCI PME directly.
+
+`S5UsbKill.kext` (`tools/s5usb/kext/`) does just three things in mode 1:
+
+1. Clears `PME_En` in `PMCSR`;
+2. Writes `1` to `PME_Status` (RW1C, clearing any pending PME latch);
+3. Places `PMCSR` into `D3hot`.
+
+Mode 2 (more aggressive: `USBCMD.RS = 0` to halt controller, port `PLS = Disabled`, clear `PP` to cut port power) proved **unnecessary**—mode 1 is completely sufficient without slowing or stalling shutdown.
+
+### Three Unavoidable Pitfalls
+
+**Pitfall 1: `IOMatchCategory` — omit it and you either never match or hijack the real driver**
+
+`IOPCIDevice` driver ownership is arbitrated by match category:
+
+- Setting `IONameMatch` **without** `IOMatchCategory` → `AppleUSBXHCI` already owns the default category, so IOKit rejects us as a duplicate match. The kext loads and shows in `IOKitDiagnostics`, but with **0 instances**;
+- Conversely, matching all `IOPCIDevice`s with a high `IOProbeScore` and filtering in `start()` → steals the default category from `AppleUSBXHCI`, leaving **keyboard and mouse completely dead** until rolled back.
+
+Correct parallel attachment:
+
+```xml
+<key>IONameMatch</key>
+<array><string>pci1022,15b6</string><string>pci1022,15b7</string><string>pci1022,15b8</string></array>
+<key>IOMatchCategory</key><string>org.shang.driver.S5UsbKill</string>
+<key>IOProbeScore</key><integer>2000</integer>
+```
+
+`ACPCapture.kext` in the same repo set `IOMatchCategory` from day one, which is why it never hit this issue.
+
+**Pitfall 2: `systemWillShutdown` is only delivered to services in the Power Management tree**
+
+Initially the kext was a plain `IOService` attached to `IOPCIDevice`. It loaded and spawned three instances across all xHCI controllers, yet `systemWillShutdown` **never fired**. `registerSleepWakeInterest()` also failed—it only covers sleep/wake, not shutdown.
+
+Joining the PM tree fixed it immediately:
+
+```cpp
+static IOPMPowerState pmStates[2] = {
+    { kIOPMPowerStateVersion1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+    { kIOPMPowerStateVersion1, kIOPMPowerStateVersion1, kIOPMDeviceUsable,
+      kIOPMPowerOn, kIOPMPowerOn, 0, 0, 0, 0, 0, 0, 0 }
+};
+PMinit();
+provider->joinPMtree(this);
+registerPowerDriver(this, pmStates, 2);
+```
+
+With those three lines added, `systemWillShutdown(kIOMessageSystemWillPowerOff)` fired immediately and shutdown stayed powered off.
+
+**Pitfall 3: `IOLog` misses unified log and NVRAM breadcrumbs don't flush**
+
+Verifying whether the hook ran was harder than writing it:
+
+- Kext `IOLog` messages **never appear in `log show`** on this machine (`log show --predicate 'process == "kernel"'` only shows `IOPCIFamily` lines);
+- Writing an `IODTNVRAM` variable late in shutdown does not survive into `nvram -p` on next boot (NVRAM is already sealed by then).
+
+The only unmistakable proof was a **human-observable side effect**: `IOSleep(delayMs)` controlled by `Info.plist` `debugDelay` (`15000` during debug, `0` for release). An unmistakable 15-second pause before power-off proved the hook ran.
+
+Bonus confirmation: in the final `debugDelay = 0` build, shutdown stayed fast AND stayed off—proving it executed via the delay-free PM tree path rather than `registerSleepWakeInterest`.
+
+## Verification
+
+```bash
+ioreg -rc S5UsbKill | grep -E "pmTree|pmInterest|killMode"   # all 3 instances must appear
+```
+
+Test 2–3 shutdowns and 1 reboot with USB devices attached: shutdown must stay completely powered off, and reboot must restart cleanly.
+
+## Files
+
+- `tools/s5usb/kext/`: `S5UsbKill.cpp`, `kmod_info.cpp`, `Info.plist`, `build.sh`, `install.sh` (`install [1|2]` / `mode` / `uninstall` / `status`), `check-ran.sh`, `diag.sh`
+- `tools/s5usb/cleanup.sh`: removes all ACPI experiment artifacts (`SSDT-S5USB`/`SSDT-S5T` + four `_PTS`/`_PRW` patches)
+- `tools/s5usb/{install.sh,prw-off.sh,usb-toggle.sh,verify.sh,read-fadt.sh}`: legacy ACPI diagnostic & counterexample scripts
+- Standalone repository: [s5usbkill-macos](https://github.com/Game-5040/s5usbkill-macos)
+
+---
+
+# 21. Continuity: Who Wrote AWDL & What Actually Works on This Machine
+
+> Full investigation log (every disproven hypothesis, logs, installed hashes, upstream notes): [docs/连续互通攻关全过程-2026-12-05至12-08.md](docs/连续互通攻关全过程-2026-12-05至12-08.md); numbered patch changelog: `docs/连续互通-AWDL改动记录.md`.
+
+## Why the Driver Had to Change
+
+Stock `WTLWireless` handles Wi-Fi and Bluetooth only—**no AWDL** (Apple Wireless Direct Link):
+
+```bash
+# With stock driver
+ifconfig awdl0                       # does not exist
+log show --last 2m | grep -i awdl    # Failed to match cached interface (role=awdl parent=(null)) err=45
+```
+
+AirDrop, Handoff, Sidecar, Continuity Camera, and Watch Unlock all depend on AWDL—without it, they don't merely run slowly, they have no transport path at all.
+
+**We did not author the AWDL implementation**: the core comes from KSLengYu's PR #17 (`bbbeb1c`, based on WTLWireless 0.15.5) and was later switched wholly to the author's `awdl-full-test` branch (`9558b3b`). Our local work covers integration and debugging: matching ABI and building with `ABI=25G332 ./build.sh` (the repo has no `abi/25G342`; the guard matches XNU), injecting into OpenCore, adding two BLE-side patches (`BtLeDlFix` / `BtRpaFix`), and verifying every item in the feature matrix below.
+
+## Eight Stages ("Always Add Counters Before Changing Code")
+
+> Stages 1–4 and 7–8 target AWDL and encoding paths (upstream PR #17 + local patches, numbered in `docs/连续互通-AWDL改动记录.md`); stage 5 is in the Bluetooth stack and stage 6 is a userspace shim—neither modifies the Wi-Fi driver.
+
+| Stage | Symptom | True Root Cause | Fix |
+|---|---|---|---|
+| 1 | AirDrop send-only, cannot receive (`MtkAwdlPeers = none`) | MIF transmitted on ch 44 while iPhone PSF was on ch 149 | `opAwdlSetState` follows infrastructure channel into `awdl_set_state` (`mtkawdlforce=1` kept as escape hatch) |
+| 2 | Empty peer table, BA session never forms | BA frames did not register peers | Fallback `noteAwdlPeer` in `rxAwdlCheck` |
+| 3 | No data received during parked window | RX filtering (`snif 0/0`) | Enable promiscuous mode |
+| 4 | Intermittent discovery failures | iPad PSF sequence visits ch 6 on slot 8 | 80–100 ms ROC to ch 6 every 4 dwells (off by default, enable via `mtkawdlch6=1`) |
+| 5 | Reverse discovery fails (iOS cannot see Mac) | Not the Wi-Fi driver—`bluetoothd` BLE advertising stack never starts | `BtLeDlFix` patch (currently 1.4.0) |
+| 6 | Continuity Camera fails (`32033 / -536870186`) | On AMD, `VCHardwareSettingsMac` reports `canDoHEVC/isGVA/…` = 0 and `VCVideoRuleCollectionsRemoteCameraMac` = nil | `caps.dylib` overrides only 5 capability bits (**do not** spoof `usable/magic`—doing so freezes on the 2nd switch) |
+| 7 | Wireless Sidecar freezes ~1 s every few seconds | `SidecarFix-Xe`'s `cpu420` path averages 14 ms/frame in `IOSurfaceLock` at 2732×2048, blowing the 16.6 ms budget | `SIDECARFIX_MODE=native420` (WindowServer outputs 420f directly) + x264 `threads=4` |
+| 8 | Stutter every second in UC/Sidecar when AP ≠ ch 149 | `awdlService()` jumped to social channel 149 on every dwell (invisible to author whose AP was on 149) | Stay on home channel for 31/32 dwells, 1 dwell for discovery (ROC drops 25 → 10/s) |
+
+**Most instructive misdiagnosis**: spending two days blaming the Wi-Fi driver for BLE advertising failure. Even a dummy 14-byte `CoreBluetooth` advertisement was invisible with zero `bluetoothd` errors—proving packets never left the Bluetooth controller and had nothing to do with AWDL.
+
+## Switching to Upstream Baseline Unlocked Real Throughput
+
+Our custom diagnostic fork got the link alive at only ~100 KB/s; switching to `awdl-full-test` jumped straight to 30–45 MB/s (same iPhone, same file). Lesson: **use custom forks to isolate bugs, run upstream baseline daily**.
+
+## Status (2026-12-12)
+
+| Feature | Status |
+|---|---|
+| AirDrop Mac → Device | ✅ 30–45 MB/s |
+| AirDrop Device → Mac | ✅ |
+| Universal Control | ✅ (smooth after AP≠149 patch) |
+| Sidecar Wired | ✅ (including effects & Desk View) |
+| Sidecar Wireless | ✅ 50–58 fps (`native420` + x264 `threads=4`, `gap_max` 44–70 ms) |
+| Continuity Camera | ✅ (`caps.dylib` 5 capability bits + `usable/magic`) |
+| Camera Effects | ✅ Continuous switching on both wired and wireless |
+| Desk View | ✅ Video works both wired and wireless |
+| Continuity Microphone | ✅ |
+| Apple Watch Unlock | ✅ (stable on 12-12 retest) |
+| AirPlay Audio (iPhone → Mac) | ✅ ~12 min continuous playback, 0 drops |
+| AirDrop during Sidecar | ❌ Expected limitation (single-radio time-sharing; recovers once Sidecar disconnects) |
+
+## Installation & Verification
+
+```bash
+# Driver (AWDL-enabled build, with rollback support)
+sudo bash wtl/awdl/install-awdl.sh install
+bash wtl/awdl/install-awdl.sh status
+
+# Key checks: awdl0 / llw0 must exist and MtkAwdlVif grants/rocrx must increment
+ifconfig awdl0 ; ifconfig llw0
+ioreg -rc WTLWirelessNative -w0 | grep -E "MtkAwdl(Vif|Peers|Data|DataTxs|Ba|Sync|ChanSeq)"
+
+# Reverse discovery (BLE): check BLE stack first if ads aren't visible
+sudo bash wtl/awdl/install-btledlfix.sh install
+
+# Rollback
+sudo bash wtl/awdl/install-awdl.sh rollback
+```
+
+## Two Userspace Shims (Not Kernel Drivers)
+
+AWDL provides the link; **Continuity Camera** and **wireless Sidecar frame rate** each require one userspace shim:
+
+| Shim | Path | Purpose | Revert |
+|---|---|---|---|
+| Camera capability bits | `~/Library/DSH/caps.dylib` | Sets only 5 `VCHardwareSettingsMac` capability bits to 1 so `AVCMediaStreamNegotiator` stops failing with `32033/-536870186`; **do not** spoof `usable/magic` (caps-only since 12-09) | `launchctl unsetenv DYLD_INSERT_LIBRARIES` + unload `com.dsh.camera-caps` |
+| Xe encoder | `/Library/GPUBundles/SidecarFixXe/libxevencvt.dylib` | `SIDECARFIX_MODE=native420`, `CRF15/30M`, `threads=4`; switches capture from `cpu420` to native 420f | `launchctl setenv SIDECARFIX_MODE 420` |
+
+Both are re-injected into `DYLD_INSERT_LIBRARIES` every 20 s by the `com.dsh.camera-caps` LaunchAgent, so rebooting or running `launchctl unsetenv` gets restored within 20 s—deliberately preventing accidental camera breakage.
+
+Diagnostic cheatsheet: `awdl0` present with `Peers = none` → discovery layer broken (check channel & peer registration); `DataTxs` all `w18` → unicast degraded to broadcast; `MtkAwdlCh soc/tgt` mismatch → channel following inactive.
+
+## Known Boundaries (Not Solvable by "More Tuning")
+
+- **Wireless Sidecar 50–58 fps**: just shy of 60 fps at 2732×2048 with mild judder; setting `x264 threads=8` actually dropped to 36–40 fps, so reverted to `4`.
+- **Single-radio time-sharing**: AirDrop unavailable during heavy Sidecar/Camera traffic is expected (real Macs support multi-channel concurrency; this driver cannot).
+- ~~Watch Unlock~~: early instability traced to BLE advertising + AWDL info exchange; retested stable on 12-12 after both fixes.
+- ~~iPhone 5 GHz Hotspot~~: **Resolved**—joins directly from Wi-Fi menu on the PR #17 AWDL build.
+
+---
+
+# 22. Fan Curves & CPU Frequency Capping (Deployed)
+
+> The EC register map, `sysctl` interface, and fan-curve architecture in this section **originate from upstream** [Zfan / Hackintosh-OMEN-8f06](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06) (MIT): identical board `103c:8f06` and CPU 9955HX. Our local work consists of fork bugfixes, userspace policy daemons, and hardware measurements—**see Acknowledgments at the end of this section**.
+
+## Summary
+
+The stock fan curve is conservative, letting temps climb high before ramping loudly; `FAN0` in ACPI is a stub (no `_HID`/`_FST`), and `AppleSMC` exposes no fan keys, so control uses **direct EC writes**:
+
+1. **Fans**: EC manual mode (`0x62 = 0x0E`) + target speed (`0x34`/`0x35`), driven by userspace `fand` polling temperature every 2 s (curve edits apply on next tick without reboot), with EMA smoothing, ramp-up/down debounce, 10 s heartbeat lease, 30 s failsafe auto-return to EC, and 0 RPM fallback;
+2. **CPU Frequency Cap**: All-core clamp on AMD CPPC `MSR 0xC00102B3` `MaxPerf`—never touches voltages or P-State tables;
+3. **Power State**: Automatically switches Performance/Eco within 1–10 s of AC plug/unplug;
+4. **Power Limit**: EC `0x37 OSPL` / `0x38 OSPT` verified writable (25/35/45 W clamped within ±0.5 W); `cpuctl` sets 55 W on AC / 25 W on battery, and the app slider applies 15–55 W on release;
+5. **Cross-OS Cleanliness**: Clears the EC manual bit and resets CPPC on macOS shutdown/reboot so Windows boots back into normal automatic fan control.
+
+## EC Registers (Verified on This Machine)
+
+| Address | Meaning | Values |
+|---|---|---|
+| `0x34` / `0x35` | Fan 1/2 target speed | Units of 100 RPM; `0x32` = 5000 RPM, `0xFF` = return to EC |
+| `0x62` | Fan mode | `0x0E` manual / `0x00` auto (bit 1 is manual bit) |
+| `0xB0`–`0xB3` | Fan 1/2 actual RPM | Low/high bytes, RPM |
+| `0x57` | CPU temperature | °C (occasional dirty `0xF2` reads during AC plug/unplug; must filter) |
+| `0xB7` | GPU temperature | °C |
+| `0x40` | AC status | bit 0: 1 = AC / 0 = battery |
+
+**Disproven**: `0x63` countdown timer (manual bit held steady for 3 minutes, register stayed 0), `0x2C/0x2D` write ports, and WMI `WMAA/GM29` (deadlocks on macOS). *(Note: Power limit registers `0x37/0x38` initially read 0 before later being verified writable and enabled on 2026-12-11—see measurements below.)*
+
+## CPPC: Calculating the Frequency Cap
+
+`MSR 0xC00102B3` bits `[7:0]` (`MaxPerf`) is linear across `45–155`: `MHz ≈ MaxPerf × 28.65` (error < 0.5%):
+
+| Profile | `MaxPerf` | Approx. Frequency | Use Case |
+|---|---|---|---|
+| eco | 76 | 2.18 GHz | Battery |
+| office | 115 | 3.30 GHz | Daily AC use |
+| balanced | 135 | 3.87 GHz | Builds / multitasking |
+| full | 226 | Unlimited | Benchmarks |
+
+Measured: at `MaxPerf=105` (3.0 GHz), 8-thread full load draws 30–33 W versus > 50 W uncapped.
+
+## Components
+
+| File | Form | Responsibility |
+|---|---|---|
+| `ECFanPMIO.kext` **0.2.9** | C++ kext | Pure EC/MSR primitives: read/write mutex, double-read consistency, read-back verification, `kern.ecfan*` (`0–100`) / `kern.cppc*` / `kern.ecpl*` (`15–55`), plus shutdown hook and 0 RPM support |
+| `fand` | bash + LaunchDaemon | Polls `0x57` every **2 s**, writes `kern.ecfan_set` per curve, renews 10 s heartbeat lease; curve stored in `/Users/Shared/.fand-curve` with live reload |
+| `cpuctl` | bash + LaunchDaemon | Checks power/temp/mode file every 10 s, switches `kern.cppc_set` (AC → office, battery → eco, ≥ 92 °C → thermal), and sets power limit on power change (AC 55 W / battery 25 W) |
+| `CPUctl.app` **3.x** | Swift/AppKit | Menu bar displays temperature only; clicking opens a 420-pt popover: Auto/Manual, 4 profiles, Fan (Auto/Curve/Manual 0–100%), Advanced (EPP/Power Limit), trend graph / self-test / settings; light/dark adaptive |
+
+Keeping policy in userspace is intentional: curves can be edited live, crashes safely revert via the lease timeout, and the kext stays free of policy logic.
+
+## Differences from Upstream (What Our Fork Changed)
+
+Upstream 0.2 had two genuine bugs; our fork fixed them and added safety guards:
+
+- **Manual-bit check always evaluated false** → `fan 55` had no effect;
+- **`auto` exit ineffective** → failed to hand control back to EC;
+- Added **heartbeat lease** (10 s renew, 30 s timeout back to auto) and **kernel watchdog**;
+- Switched EC reads to **double-read consistency** (`0x57` via `ec_read_stable`) plus userspace `5–110 °C` filtering (preventing the 70 s max-fan spike caused by dirty `0xF2` reads on AC transitions);
+- **Shutdown hook** (0.2.5–0.2.7): clears manual bit and resets CPPC in `systemWillShutdown` so Windows never inherits `0x0E`.
+
+## Measured Verification
+
+| Test | Result |
+|---|---|
+| `fan 55` | `ctrl=0x0e srp=30`, fan1 ≈ 2998 RPM (target 3000, zero overshoot) |
+| `fan auto` | `ctrl=0x00 srp=255`, returned to EC |
+| 180 s soak | Manual bit held, RPM steady, `0x63 = 0` |
+| Lease timeout | Stopped heartbeats after one pulse → auto-reverted in 30 s |
+| Boot auto-start | `fand` / `cpuctl` / `CPUctl` all launched; battery → eco 2.18 GHz, AC → office 3.30 GHz (≤ 10 s) |
+| Shutdown | Both S5 and warm reset clear manual bit; Windows boots with normal auto fans |
+| Power limit 25 W | Measured 24.65 / 24.90 / 25.04 W |
+| Power limit 35 W | Measured 34.89 / 35.36 / 35.76 W |
+| Power limit 45 W | Measured 43.9–44.9 W (at 55 W, the test workload itself peaked at 47.3 W) |
+| App manual fan | 0–100% (0% requires kext 0.2.9); entering manual adopts current RPM instead of jumping to previous target |
+
+## Known Limitations / Pending Items
+
+- ~~Power limit~~: verified writable and enabled on 2026-12-11 (see table above);
+- **EC manual state-machine lockup**: `ctrl=0x0e` and target read back, yet fans ignore changes and `auto`/`0x62=0` cannot clear it; most likely caused by intermediate writes during rapid `0x00↔0x0E` transitions. Mitigated (re-enter only when manual bit = 0 + 1.5 s cooldown + 10 s app throttle); reboot or full power-off recovers;
+- **SMC fan keys**: not implemented, so third-party fan apps do not see fans; this stack does not need them;
+- **`kern.cpufreq`**: APERF/MPERF estimate is unreliable; judge throttling via `kern.cppc max` + `kern.cpupower` + temperature;
+- **Default curve remains conservative**: ramps to 90% only above 85 °C, so heavy loads can reach 85–90 °C; customize steps if you prefer cooler/quieter behavior.
+
+## Rollback
+
+```bash
+sudo bash tools/fanctl/fand-install.sh remove      # return fans to EC auto
+sudo bash tools/fanctl/install.sh rollback         # unload kext + restore config
+sudo bash tools/fanctl/fix-ssdt-ac.sh rollback     # restore SSDT-AC (requires reboot)
+```
+
+Worst-case fallback: delete `ECFanPMIO.kext` from ESP and remove its `config.plist` entry; fans immediately return to EC auto.
+
+## Acknowledgments
+
+**Credit for the register map and upstream codebase belongs to**: [@xiaoyizpast](https://github.com/xiaoyizpast)'s [Hackintosh-OMEN-8f06](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06) (MIT License)—the EC register map for this exact board/CPU, `kern.ecfan*` / `kern.cppc*` sysctl interface design, `fan` CLI, and fan-curve concept all come from there. Without that upstream work, none of these paths would have been possible.
+
+`SSDT-AC` v2 (reading EC `0x40` + `_Q20` notify, reducing unplug UI lag from polling to 1–2 s) comes from the 1401-generated EFI—acknowledged here as well.
+
+Detailed docs:
+
+- [Fan & CPU Scheduling · Implementation Plan](docs/风扇与CPU调度-实施计划.md) (research, three technical paths, P0–P6 phases)
+- [Fan & CPU Scheduling · Delivery Doc](docs/风扇与CPU调度-交付文档.md) (registers, architecture, verification logs, ops runbook, ADRs)
+- [Fan & CPU Scheduling · Technical Requirements](docs/风扇与CPU调度-技术要求.md) (initial requirements & safety boundaries)
+- [Zfan Reuse Assessment](docs/Zfan复用评估.md) (upstream audit: what works vs dead code)
+
+---
+
+# 23. Roadmap & Future Plans
+
+- [x] Built-in microphone: custom ACP6x PDM driver completed (kext + HAL plugin, see Section 10; standalone repo)
+- [ ] Microphone enhancements: dual-mic array beamforming/directionality (two PDM mics spaced 2–3 cm apart, cross-correlation 0.96) and steadier noise-floor estimation
+- [x] GPU temperature: custom `GPUTemp.kext` reading Blackwell THERM `0xAD0A90..0xAD0AA4` and publishing `TG0D`/`TG0P` (see Section 2)
+- [ ] GPU temperature inside driver's own `PerformanceStatistics`: upstream `NVAccel` hardcodes `0x20460` (changing to `0xAD0A90` decodes cleanly, but modifies third-party binaries)
+- [x] Fan curves & CPU frequency cap: `ECFanPMIO.kext` + `fand` + `cpuctl` + `CPUctl.app` deployed (upstream Zfan, see Section 22)
+- [ ] Power limit (EC `0x37/0x38`): originally read 0 / disabled before being validated in Section 22
+- [x] Clean shutdown: `S5UsbKill.kext` (PM tree + `systemWillShutdown` + clear PME/D3hot, see Section 20)
+- [ ] Icon artifacts: layer misalignment in default (glass) icon style, unresolved in 3.4.1; bug report materials prepared
+- [ ] Non-integer HiDPI: `nvfbhidpi=1` enables 2× desktops, but driver does not yet expose scaled modes to macOS
+- [ ] Brightness persistence: PR #312 ineffective on this laptop; continuing with custom LaunchDaemon (see Section 3)
+- [x] AirDrop / AWDL: all features working on upstream PR #17 baseline (bidirectional AirDrop, Universal Control, Camera, wireless Sidecar 50–58 fps, Camera Effects, wireless Desk View; see Section 21)
+- [x] Apple Watch Unlock: works with `BtRpaFix` + `BtLeDlFix`, retested stable 12-12
+- [ ] Trackpad smoothness: AMD GPIO interrupt mode hangs at late boot across all tested fixes; currently 230 Hz polling; two-stage polling code written but hand-linked binary fails `IOHIDDevice`—requires full Xcode first (see Section 19 "Attempt to Rebuild `VoodooI2CHID`")
+
+---
+
+# License & Disclaimer
+
+This document is a personal build log only and does not redistribute any EFI folders or driver binaries. Please obtain all drivers from their respective official repositories.
+
+Building a Hackintosh requires modifying bootloader settings and relaxing system security policies (SIP/AMFI); evaluate the risks yourself.
+
+---
+
+<a id="简体中文"></a>
+
 # HP 笔记本（Ryzen 9 9955HX + RTX 5070）黑苹果 macOS 26 Tahoe 实战记录
 
 > 在 HP 8F06 上**全新安装** macOS 26，让显示、亮度、Wi-Fi、蓝牙、音频输出、**内置麦克风**、**Siri**、电池、USB、三系统引导全部可用。

@@ -1,3 +1,95 @@
+[English](#english) · [简体中文](#简体中文)
+
+<a id="english"></a>
+
+# Shutdown Turns Into Reboot: Investigation Findings
+
+The symptom on this machine (HP OMEN 16-ap1xxx, Ryzen 9 9955HX) is: **shutting down with any USB device plugged in powers off for 1–2 seconds and then immediately powers back on**. This document records the root-cause investigation and why every "should have worked" approach failed, to save future investigators wasted detours.
+
+## 1. Isolate the Culprit First
+
+| Check | Result | Conclusion |
+|---|---|---|
+| Windows on the same machine | Shuts down cleanly | Hardware / firmware itself is fine |
+| Unplug all USB devices and shut down | Clean shutdown | Trigger is USB device wake enable (PME) |
+| Look for USB wake toggle in BIOS | None (HP OMEN normally locks it out) | Cannot be disabled at firmware level |
+| Any `panic` in `nvram -p` | None | Not a kernel panic |
+
+Therefore, the goal is to clear xHCI PME and transition its power state before shutdown.
+
+## 2. ACPI Approaches: Entirely Dead Code
+
+### 2.1 SSDT Override of `_PTS`
+
+Wrote `SSDT-S5USB` taking over via `_PTS → ZPTS` rename, targeting all three xHCI controllers:
+
+- Clear `PMEE` (PME Enable bit in PMCSR)
+- Write 1 to `PME_Status` (write-1-to-clear)
+- Set PMCSR to D3hot
+
+Result: shutdown behavior was completely unchanged.
+
+### 2.2 GPE0 Enable Bits
+
+In `FADT`, `GPE0_BLK = 0x820`, length 8. Toggled the enable bits for GPE `0x19`/`0x1A` (the xHCI PME GPEs) — also ineffective.
+
+### 2.3 Bridge `_PRW`
+
+Changed root port `GP17`'s `_PRW` wake sleep state from 3 to 0 (so it declares no wake capability) — ineffective.
+
+### 2.4 Decisive Experiment: Add Delay to `_PTS`
+
+Inserted `Sleep(2000)` ×4 at the start of `_PTS(5)` — meaning if this method were executed, shutdown would take at least 8 seconds longer.
+
+Result: **shutdown took the exact same amount of time as before.**
+
+Conclusion: **macOS does not call `_PTS` on shutdown at all.** Every preceding ACPI edit was a no-op — not because the register values were wrong, but because the code never ran.
+
+## 3. Kext Approach: Why It Must Join the Power Management Tree
+
+The first kext revision used `registerSleepWakeInterest()` to receive power notifications. It loaded cleanly with `pmInterest = registered`, yet the shutdown hook was never invoked.
+
+Checking IOKit semantics confirmed: **only services in the power management tree receive `systemWillShutdown` at shutdown.** Thus `start()` must call:
+
+```cpp
+PMinit();
+provider->joinPMtree(this);
+registerPowerDriver(this, pmStates, 2);
+```
+
+Once these three lines were added, the hook began firing and the spurious power-on after shutdown disappeared.
+
+## 4. Three Pitfalls in Matching
+
+| Matching Style | Result |
+|---|---|
+| Direct match on `IOPCIDevice` (`IONameMatch` + default match category) | Hijacks default category; keyboard and mouse completely die, requiring hard power-off |
+| Omitting `IOMatchCategory` | Collides with `AppleUSBXHCI`; 0 service instances |
+| Attaching to `IOResources` and scanning PCI manually | Loads fine, but never receives shutdown notifications (not on that PM tree branch) |
+| **`IONameMatch` + private `IOMatchCategory` + `IOProbeScore 2000`** | All three instances attach; shutdown hook fires normally |
+
+## 5. How to Verify the Hook Actually Ran
+
+On this machine, `IOLog` from the kext **never appears** in `log show` (`log show --predicate 'process == "kernel"'` only shows lines from `IOPCIFamily` itself); writing NVRAM variables late in shutdown also cannot be observed (NVRAM is effectively sealed by that point).
+
+Methods that actually work:
+
+1. **Create a perceptible side effect**: set `debugDelay` (key in `Info.plist`) to `15000`; a visibly slower shutdown proves the hook executed. This criterion cannot be fooled.
+2. **Leave breadcrumbs**: write status into IORegistry properties (`s5usbkill-ran` / `s5usbkill-mode`) right before power-off and read them with `ioreg` on the next boot.
+
+Both methods were verified and agreed.
+
+## 6. Kill Mode Selection
+
+- `killMode = 1`: clear `PME_En`, write `PME_Status`, set PMCSR to D3hot. **This mode is already sufficient on this machine.**
+- `killMode = 2`: additionally halt the controller (`USBCMD.RS = 0`), set port `PLS = Disabled`, and clear `PP`. Intended for boards where the controller itself must also be silenced.
+
+Note: Mode 2 genuinely halts the USB controller; if firmware still needs it prior to S5 (e.g., certain S5 wake paths on other boards), it may cause side effects — which is why Mode 1 is the default.
+
+---
+
+<a id="简体中文"></a>
+
 # 关机变重启：取证记录
 
 这台机器（HP OMEN 16-ap1xxx，Ryzen 9 9955HX）的症状是：**插着任意 USB 设备关机，断电 1~2 秒后自动上电**。本文记录判定过程，以及每个"看起来该有效"的方向为什么不成立，供后来者少走弯路。

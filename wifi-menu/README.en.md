@@ -1,3 +1,5 @@
+> **Bilingual (English + 简体中文) main document**: [`README.md`](README.md)
+
 # WiFi Menu — MT7925 menu bar Wi-Fi client
 
 A small menu bar front end for the **MediaTek MT7925** on **macOS 26.0**.

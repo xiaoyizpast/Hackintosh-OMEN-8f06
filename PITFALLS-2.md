@@ -1,3 +1,333 @@
+[English](#english) · [简体中文](#简体中文)
+
+<a id="english"></a>
+
+# Additional Troubleshooting & Pitfalls (Post-v1)
+
+## 0. CPU Power & Frequency Limiting: Breakthrough Achieved (Updated 2026-12-09)
+
+> **Latest Conclusion**: Earlier assumptions that power/frequency were "unadjustable" were caused by an ACPI WMI deadlock and mistaking EC `0x30` (actually battery `BTPL`) for PL1. On 2026-12-09, by decompiling this machine's BIOS `F.04` DSDT (`\_SB.WMID.GM29`) and testing via PawnIO, **two safe paths requiring no WMI, no SMI, and no P-State table modifications** were found and implemented in **Zfan 2.4.0 / `ECFanPMIO.cpp` 0.2** (compile on macOS with `bash zfan/build.sh`):
+
+| Approach | Result |
+|---|---|
+| **AMD CPPC `MaxPerf` (`MSR 0xC00102B3 bits[7:0]`)** | ✅ **Highly effective!** Previously only `EPP` (`bits[31:24]`) was modified while `MaxPerf` remained at `226`. Measured behavior across `45–155` is strictly linear: $\text{Freq (MHz)} \approx \text{MaxPerf} \times 28.65$ (error < 0.5%); simultaneously lowering `MinPerf` from `76` to `37` + `EPP=255` drops idle package power from `34–38W` down to `21–22.6W` |
+| **Direct EC write to `0x37 (OSPL)` / `0x38 (OSPT)`** | ✅ **Works purely via EC firmware!** After stopping the `HPOmenCap` service and directly writing `0x37/0x38=25` (without issuing SMI `0xB2=0xE4`), an 8-process full load locks steadily at **`24.94–25.12 W`** within 5 seconds (temperature drops to 80°C); `35W` converges to `35.66 W` (75°C) in 3 seconds. `0x38 (OSPT)` enforces the immediate hard cap, while `0x37 (OSPL)` serves as the long-term reference |
+| Direct EC write to `0x2A (NSPT)` / `0x2B (NFPT)` | ❌ Ineffective (NVPCF channel; writing 30 still surged to 94.88W / 98°C in testing) |
+| BIOS WMI (`\_SB.WMID.WMAA`) | ❌ Synchronous ACPI evaluation inside a kext deadlocks (causes: `EXBU`/`ERAM` declare `Lock` contending for `_GL`, `MUTZ`/`MUTS` wait indefinitely, and `WSMI` contains a `Sleep(5)` loop) |
+| Writing the P-State table (MSR `0xC0010064`) | ❌ Frequency does not change and easily causes freezes—**do not touch** |
+| Disabling CPB (MSR `0xC0010015`) | ❌ Ineffective on 26.7.2 + 9955HX in testing (still boosts to 5144 MHz under load) |
+| SMU Mailbox (fallback) | 🟡 Connectivity confirmed via `PawnIO/RyzenSMU`: `code_name=17` (GraniteRidge), SMU `4.98.27.0`, PCI `0:0:0` SMN `0xC4/0xC8`, `CMD=0x3B10524 / RSP=0x3B10570 / ARGS=0x3B10A40` |
+
+**9955HX Single-Core `CPPC MaxPerf` Measured Calibration Table** (`PSTATE_0 FID=500 → 2500 MHz`, `CAP1`: `lowest=37, low_nl=45, nominal=76, highest=226`):
+
+| `MaxPerf` | 37 | 45 | 60 | 76 | 95 | 115 | 135 | 155 | 175–226 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Measured 1-Core MHz** | 608 | 1286 | 1716 | 2187 | 2723 | 3299 | 3867 | 4436 | 4710–4711 |
+| **1-Core Package W / Temp** | 21.9W / 83°C | 22.3W / 80°C | 22.5W / 78°C | 23.0W / 76°C | 25.1W / 76°C | 27.9W / 74°C | 32.2W / 74°C | 39.7W / 83°C | ~43.5W / 88°C |
+
+*(Note: The measurements above were taken in an elevated Windows environment via PawnIO with `HPOmenCap` disabled; on macOS, compile with `bash zfan/build.sh`, reboot to load `ECFanPMIO.kext 0.2`, and verify using `sysctl kern.cppc kern.ecpl kern.cpupower`.)*
+
+---
+
+This document records new issues encountered **after the v1 release** along with their workarounds. Fan, frequency, and power limit control are provided by the companion **Zfan** tool; see [zfan/README.md](zfan/README.md).
+
+---
+
+## 1. Inconsistent Memory Capacity Reporting
+
+**Symptoms**
+
+- Some monitoring tools report 16 GB, even though the machine physically has 32 GB
+- `hw.physmem` reports only 2 GB
+- `hw.usermem` reports a negative value
+
+**Measured Output**
+
+```bash
+sysctl -n hw.memsize     # 34359738368 (32 GB, accurate)
+system_profiler SPMemoryDataType   # 2 × 16 GB SK Hynix 5600 MHz
+```
+
+**Conclusion**
+
+- Trust `hw.memsize` and "About This Mac"
+- `hw.physmem` and `hw.usermem` are unreliable under AMD + OpenCore due to XNU statistics compatibility issues
+- Tools that read only a single SMBIOS Type 17 entry will erroneously report 16 GB
+
+---
+
+## 2. Real-Time CPU Frequency Unavailable
+
+**Symptoms**
+
+```bash
+sysctl hw.cpufrequency      # Fixed at 2500000000 (2.5 GHz), does not change under load
+```
+
+macOS does not expose a built-in real-time CPU frequency interface on this platform.
+
+**Viable Approaches**
+
+| Approach | Notes |
+|---|---|
+| AMD Power Gadget | Only out-of-the-box readable tool; displays per-core frequency |
+| Custom read-only kext + APERF/MPERF | Read MSR `0xE7` / `0xE8`, multiply ratio by nominal frequency |
+
+**Risk**: Not all platforms implement both MSRs and `rdmsr` may trigger a `#GP` fault. Only read them on manual invocation—do not read automatically at boot.
+
+---
+
+## 3. CPU Power Consumption: Using RAPL
+
+AMD supports RAPL energy counters:
+
+| MSR | Meaning |
+|---|---|
+| `0xC0010299` | Energy unit (`bits 12:8`) |
+| `0xC001029A` | Core energy |
+| `0xC001029B` | Package energy |
+
+Compute the difference between two samples:
+
+```
+Power (W) = (E1 - E0) / (2^unit) / sample_interval_seconds
+```
+
+These are also read-only MSRs; manual on-demand sampling is recommended.
+
+---
+
+## 4. Missing GPU Telemetry
+
+The NullMoth driver only exposes:
+
+- `Device Utilization %`
+- `GPU Memory Utilization %`
+- VRAM statistics (`inUseVidMemoryBytes`, `vramFreeBytes`)
+
+It does **not** expose core clock, memory clock, or board power.
+
+GPU temperature can be read from EC `0xB7` (sensor register only; independent of fan control).
+
+---
+
+## 5. Power Limit Low-Level Reverse Engineering: `GM29` Writes EC `0x37/0x38` First, Then Triggers SMI (Revised 2026-12-09)
+
+Referencing Windows-side open-source implementations ([OmenSuperHub](https://github.com/breadeding/OmenSuperHub), [OmenXHub](https://github.com/MasonDye/OmenXHub)):
+
+```csharp
+// OSPT (byte[0]) + OSPL (byte[1])
+SendOmenBiosWmi(0x29, new byte[] { value, value, 0xFF, 0xFF }, 0);
+// PL4
+SendOmenBiosWmi(0x29, new byte[] { 0xFF, 0xFF, value, 0xFF }, 0);
+// TPP
+SendOmenBiosWmi(0x29, new byte[] { 0xFF, 0xFF, 0xFF, value }, 0);
+```
+
+After decompiling the 8F06 (BIOS `F.04`) DSDT, the actual logic of `\_SB.WMID.WMAA` → `HWMC` → **`GM29`** is:
+
+1. `byte[0] != 0xFF` → directly writes **EC `0x38` (`OSPT`)**
+2. `byte[1] != 0xFF` → directly writes **EC `0x37` (`OSPL`)** (adjacent `0x39` is `OFPT`; `H2RA` MMIO mirror is at `0xFE700000 + 0x337/0x338/0x339`)
+3. `byte[3] < 0xFF` → writes `NPCF.DATP`, CMOS `0x2A`, and issues `Notify(NPCF, 0xC0)`
+4. Calls `WSMI(0x00020008, 0x29, 0x04, 0, 0)`: populates `EXBU` (ACPI NVS shared memory), writes IO **`0xB2 = 0xE4`**, and polls until `AREF != 0x55AA55AA` (up to 50 × `Sleep(5)`)
+
+**Root Cause of Deadlock**: Both `EXBU` and `ERAM` are declared with the `Lock` flag (implicitly contending for `_GL`), and `WMAA` (`Serialized`) nests `Acquire(MUTZ, 0xFFFF)` and `Acquire(MUTS, 0xFFFF)` in addition to the `Sleep(5)` polling loop.
+
+**Measured Conclusion**: **Neither `WMAA` nor SMI is needed**—after disabling `HPOmenCap`, directly writing EC `0x37/0x38` takes effect in EC firmware (`0x38 OSPT` applies the immediate hard lock; `25W` locks steadily at `25.0 ± 0.1W`, `35W` converges to `35.66W`, and `45W` allows brief boosts up to ~80W). This is now integrated into `ECFanPMIO.cpp` 0.2 as `kern.ecpl` / `kern.ecpl_set`.
+
+---
+
+## 6. Modifying the P-State Table Is Ineffective and Dangerous
+
+Reading the P-State table starting at MSR `0xC0010064` shows only two states on this machine:
+
+| P-State | FID | DID | Decoded |
+|---|---|---|---|
+| P0 | 244 | 1 | 6100 MHz (actually capped to 5.5 GHz by SMU) |
+| P1 | 195 | 1 | 4875 MHz |
+
+After changing P0's FID to 188 (4.7 GHz):
+
+- Frequency reported by APG **did not change**
+- System freezes occurred
+
+**Reason**: Actual Zen 5 frequencies are controlled by **SMU firmware**; the SMU ignores OS edits to the P-State MSR table, and writing mismatched frequency/voltage values across all cores can immediately hang the system.
+
+**Conclusion**: Do not write to the P-State table.
+
+---
+
+## 7. EPP Is Adjustable, but Does Not Cap Frequency
+
+The `AMDRyzenCPUPowerManagement` UserClient exposes:
+
+| Selector | Purpose |
+|---|---|
+| 23 | Read state `[enabled, eppValue]` |
+| 24 | Enable / disable |
+| 25 | Set EPP (0–255) |
+
+In testing, EPP only influences boost preference; single-core boost still reaches 5.5 GHz.
+
+In testing, **disabling CPB** also fails to cap frequency (load still hits 5144 MHz); see Section 20 for details.
+
+---
+
+## 8. Windows Driver Load Failure
+
+RWEverything's kernel driver is unsigned and gets blocked on Windows 11 with HVCI / Driver Signature Enforcement enabled.
+
+Alternatives:
+
+- **PawnIO** (signed driver, bundled with UXTU)
+- **HWiNFO** (sensor readings without manually installing unsigned drivers)
+- **UXTU** (SMU-side power/frequency tuning; some models support `max-cpuclk`)
+
+---
+
+## 9. Tools and Source Code References
+
+| Project | Purpose |
+|---|---|
+| [OmenSuperHub](https://github.com/breadeding/OmenSuperHub) | Windows-side PL/TGP/fan implementation reference |
+| [OmenXHub](https://github.com/MasonDye/OmenXHub) | Same as above, C# implementation |
+| [UXTU](https://github.com/JamesCJ60/Universal-x86-Tuning-Utility) | SMU tuning utility, including `max-cpuclk` command |
+| [RyzenAdj](https://github.com/FlyGoat/RyzenAdj) | Linux-side SMU tuning reference |
+
+---
+
+## 10. Summary of Conclusions (Updated 2026-12-09)
+
+| Requirement | Conclusion |
+|---|---|
+| Read CPU frequency | APG or `kern.cpufreq` (APERF/MPERF) |
+| Read CPU power | `kern.cpupower` (RAPL) |
+| Read GPU power/frequency | Not exposed by driver; not feasible |
+| **Set power limit** | **✅ Direct EC write to `0x37/0x38` (`kern.ecpl_set`, no WMI/SMI needed; see Sections 0 & 5)** |
+| **Precise frequency cap** | **✅ All-core write to `MSR_AMD_CPPC_REQ` (`0xC00102B3`) `MaxPerf` (`kern.cppc_set`, automatic SMU voltage scaling; see Section 0)** |
+| Edit P-State table / disable CPB | ❌ Ineffective or crash-prone; do not use |
+
+---
+
+# How to Obtain Required Files
+
+## OpenCore and Common Kexts
+
+```bash
+# OpenCore
+curl -L -o OpenCore.zip https://github.com/acidanthera/OpenCorePkg/releases/latest/download/OpenCore-1.0.9-RELEASE.zip
+
+# Lilu / WhateverGreen / AppleALC
+curl -L -o Lilu.zip https://github.com/acidanthera/Lilu/releases/latest/download/Lilu-1.6.9-RELEASE.zip
+curl -L -o WEG.zip  https://github.com/acidanthera/WhateverGreen/releases/latest/download/WhateverGreen-1.6.9-RELEASE.zip
+curl -L -o ALC.zip  https://github.com/acidanthera/AppleALC/releases/latest/download/AppleALC-1.9.4-RELEASE.zip
+
+# VirtualSMC (this machine uses 1.3.9; SMCSuperIO taken from 1.3.8)
+curl -L -o VirtualSMC.zip https://github.com/acidanthera/VirtualSMC/releases/download/1.3.8/VirtualSMC-1.3.8-RELEASE.zip
+```
+
+> `fetch-kexts.sh` / `fetch-kexts.py` in the repository root are already organized according to the sources above and can be run directly.
+
+## Drivers Not Included in This Repository
+
+| Driver | How to Obtain |
+|---|---|
+| NullMoth NVIDIA Driver 2.8.1 | Obtain from official NullMoth / 1401 release channels; not redistributed in this repo |
+| SMCAMDProcessor 3.34.0 (with CPPC) | Private build, closed source; obtain from your EFI source |
+| AMD Power Gadget | Bundled with the SMCAMDProcessor release package |
+
+## Windows-Side Tools
+
+| Tool | URL |
+|---|---|
+| HWiNFO | https://www.hwinfo.com/download/ |
+| PawnIO | https://pawnio.eu/ |
+| OmenSuperHub | https://github.com/breadeding/OmenSuperHub/releases |
+| OmenXHub | https://github.com/MasonDye/OmenXHub/releases |
+| UXTU | https://github.com/JamesCJ60/Universal-x86-Tuning-Utility/releases |
+
+## Verification
+
+After downloading, verify the packages:
+
+```bash
+unzip -l VirtualSMC.zip | head
+/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' VirtualSMC.kext/Contents/Info.plist
+```
+
+Ensure kext versions match the `MinKernel` / `MaxKernel` entries in your OpenCore configuration to avoid load failures.
+
+## 16. Kernel `printf` Does Not Support `%f`
+
+`kern.cpufreq` / `kern.cpupower` kept returning `"f"`. The root cause was not a buffer bug, but that **kernel `snprintf` does not support floating-point format specifiers**: `"%.0f"` literally outputs only the trailing `f`.
+
+Fix: convert all formatting to integers.
+
+```c
+snprintf(out, sizeof(out), "%u", (unsigned)(mhz + 0.5));
+unsigned mw = (unsigned)(watts * 1000.0 + 0.5);
+snprintf(out, sizeof(out), "%u.%03u", mw / 1000, mw % 1000);
+```
+
+Verified output: `kern.cpufreq: 5038`, `kern.cpupower: 55.021`.
+
+## 17. Suppressing macOS Firmware Updates
+
+Setting `PlatformInfo → Generic → MaxBIOSVersion = true` forces `BIOSVersion` to `9999.999.999.999.999`, preventing macOS from offering or attempting firmware flashes.
+
+Verification:
+
+```bash
+system_profiler SPHardwareDataType | grep "System Firmware Version"
+# 9999.999.999.999.999
+```
+
+## 18. Upgrading to 26.7.2 and Native Wi-Fi
+
+- Installer package: Apple catalog `142-50020` (BUILD 25G332, 18.4 GB)
+- `softwareupdate --fetch-full-installer` falsely reports success while creating only a 29 MB stub; downloading `InstallAssistant.pkg` directly from the catalog and running `installer -pkg` is reliable
+- If disk space is tight, place the installer `.app` on a separate APFS volume (`disk0s9`); do not disturb the space ahead of the APFS container
+- Native Wi-Fi requires **MtkWlanNative 0.4.15** + `mtkfe=native mtknativeif=1`
+- On 26.7.2, once `MtkWlanNative` loads, `system_profiler SPAirPortDataType` displays "Third-Party Wireless Card / MtkWlanNative 0.4.15", with `en1` as the Wi-Fi interface
+- macOS 26.0 lacks the native panel; use the archived `wifi-menu/` as a fallback frontend
+
+## 19. Manually Installing Command Line Tools
+
+When `softwareupdate --download "Command Line Tools for Xcode-26.6"` stalls with no progress for an extended period, fetch the packages directly from Apple's software update catalog (product `140-17812`):
+
+```bash
+BASE="https://swcdn.apple.com/content/downloads/33/19/140-17812-A_21ZLMMLY4E/zu3xwktttpoe71qiawhzgzvqss6rovawsa"
+curl -L -O "$BASE/CLTools_Executables_Universal.pkg"
+curl -L -O "$BASE/CLTools_macOS_SDK.pkg"
+curl -L -O "$BASE/CLTools_macOSNMOS_SDK.pkg"
+curl -L -O "$BASE/CLTools_SwiftBackDeploy.pkg"
+sudo installer -pkg CLTools_Executables_Universal.pkg -target /
+# Install the remaining three packages in the same order
+```
+
+After installation, `xcode-select -p` should point to `/Library/Developer/CommandLineTools`.
+
+## 20. Measured Results: CPB / EPP Cannot Cap Frequency
+
+Load test on macOS 26.7.2 + Ryzen 9 9955HX (multi-core `yes`):
+
+| Setting | Peak Frequency Under Load |
+|---|---|
+| EPP = 255 (Power Saving) | **5070 MHz** |
+| EPP = 128 (Balanced) | **4777 MHz** |
+| CPB off | **5144 MHz** |
+
+Original conclusions:
+
+- EPP only affects boost preference (`MSR 0xC00102B3 bits[31:24]`), while `MaxPerf` remains at `226`, so it cannot cap peak frequency
+- `CPB off` (`MSR 0xC0010015 bit25`) does not cap boost frequency on this Zen 5 CPU
+
+> **2026-12-09 Addendum**: Writing **`MSR_AMD_CPPC_REQ` (`0xC00102B3`) `bits[7:0] (MaxPerf)`** accurately hard-caps single- and multi-core frequency (the SMU handles safe voltage scaling automatically, with no P-State edits), and direct writes to **EC `0x37/0x38`** hard-cap the power limit. Both are integrated into **Zfan 2.4.0**; see [Section 0](#0-cpu-power--frequency-limiting-breakthrough-achieved-updated-2026-12-09).
+
+---
+
+<a id="简体中文"></a>
+
 # 新增踩坑记录（v1 之后）
 
 ## 0. CPU 功耗与频率限制：已突破（2026-12-09 更新）

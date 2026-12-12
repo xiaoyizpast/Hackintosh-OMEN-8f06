@@ -1,3 +1,158 @@
+[English](#english) · [简体中文](#简体中文)
+
+<a id="english"></a>
+
+# Zfan Reuse Evaluation (2026-12-09)
+
+> Target: [xiaoyizpast/Hackintosh-OMEN-8f06](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06) `zfan/`, commit `e46db91f3e96b724ed944755e53a596f77d9297e` (2026-12-09 01:28, MIT).
+> Local machine: OMEN 8F06 / 9955HX / macOS 26.5 / Xcode 26.5 (SDK MacOSX26.5).
+
+## 0. Conclusion
+
+**Reusable — recommend forking the entire repository + applying 6 patches, rather than rewriting from scratch.**
+
+- ~90% reuse surface: EC register map, EC transactions, CPPC/ECPL writes, sysctl ABI, CLI, Swift App, boot daemon, and presets are all ready to use.
+- However, it **cannot** be installed as-is: there are 2 safety-related defects (incorrect manual-bit check, ineffective auto-exit), plus no watchdog, no `0x63` renewal, and the App fails to compile under local Xcode 26.
+- Estimate: fork + patches takes 1–2 days to reach P3 (write layer); a rewrite would take 5 days.
+- The reuse contract is the **sysctl names and string formats**: preserve them, and the `fan` CLI, `Zfan.app`, and `zfan-boot.sh` need zero changes (only the App build target changes).
+
+## 1. Local Verification Results (Verified)
+
+| Item | Result |
+|---|---|
+| clone | `e46db91`, directory `/tmp/zfan-audit`, 10 items in `zfan/` |
+| `bash zfan/build.sh` kext | **Succeeded** (152 warnings, mostly signedness); artifact `ECFanPMIO.kext/Contents/MacOS/ECFanPMIO` = 60,416 B |
+| `tools/wf/check-kext.sh` | **PASS**; `kmod_info.start=0x1b4a` non-zero; only WARN is "custom stub, bypassing `__start`", verify class registration after loading |
+| Undefined symbols | Only standard KPIs such as `IODelay/IOLock*/OSMetaClass/IORegistryEntry`, no private dependencies |
+| `kextutil -n` | Mode removed in macOS 26 (`build.sh:87` swallows it with `|| echo`); use `kextutil -t` for load validation (after install) |
+| App build | **Failed**: `unable to load standard library for target 'x86_64-apple-macosx12.0'` (`build.sh:67`) |
+| After changing to `-target x86_64-apple-macosx15.0` | **Succeeded**, `/tmp/FanControl-test` = 290,600 B |
+
+## 2. Reuse Surface by Component
+
+| Component | Reuse | Notes |
+|---|---|---|
+| EC transactions (`ec_read/write/stable`, IBF/OBF, double-read) | ✅ As-is | Matches local EC model; independent path outside `AppleACPIEC` |
+| Register map (`0x34/0x35`, `0x62`, `0x37/0x38`, `0xB0–0xB3`, `0x57/0xB7`) | ✅ As-is | Aligned with DSDT `SRP1/SRP2/OSPT/OSPL` |
+| `kern.ecfan/ecfan_set` | ✅ Semantics, ⚠️ Impl | See S1/S2/S6 |
+| `kern.ecpl/ecpl_set` | ✅ As-is | 15–85 W + `0xFE`, dual write to `0x37/0x38`, read-back verification |
+| `kern.cppc/cppc_set` | ✅ As-is | All-core `mp_rendezvous_no_intrs` write to `0xC00102B3`; `mhz=` conversion ×28.65 |
+| `kern.cpupower/cpufreq` | ✅ As-is | RAPL / APERF-MPERF |
+| `fan` CLI (88-line bash) | ✅ As-is | `status/auto/30-100/max/power/cppc/profile` |
+| `Zfan.app` (1258-line Swift) | ✅ Nearly as-is | 2 s `tick()`, 3% curve hysteresis, 25 W auto on battery, auto on sleep, `/Users/Shared/zfan-state.plist` |
+| `zfan-boot.sh` + LaunchDaemon (106 lines) | ✅ As-is | Restores from state before login; runs only once, so curves require daemon renewal |
+| `setup.sh` (119 lines) | ⚠️ Modify | ESP detection assumes a unique `EFI EFI` and hardcoded `/Volumes/EFI`; change to verify via `diskutil info` first |
+
+## 3. Defects That Must Be Fixed First (by Severity)
+
+### S1 Manual-Bit Check Always False — Re-Toggles on Every Set (Safety-Related)
+
+`kext/ECFanPMIO.cpp:567`:
+
+```cpp
+if ((ctrl & 0x01) == 0) {      // checks bit0
+    ec_write(0x62, 0x00);
+    IODelay(20000);
+    ec_write(0x62, 0x0E);      // writes 0x0E: bit0=0, bit1/2/3=1
+```
+
+`0x0E & 0x01 == 0`, `0x06 & 0x01 == 0` (OmenMon measured reading) — **bit0 is 0 in both manual and auto modes**, so the condition is always true. Consequently, every `fan 40` runs `0x00 → 0x0E`, momentarily kicking the fan back to auto and then switching back to manual; when the boot script runs `fan profile` back-to-back with App curves, RPM jitter occurs.
+
+Fix: check `0x02` (bit1), or treat reading `0x0E/0x06` as manual. `[Code Verified]`
+
+### S2 Auto-Exit Ineffective — If RPM Is 0, It Stays at 0 RPM (Safety-Related)
+
+`kext/ECFanPMIO.cpp:531-533`:
+
+```cpp
+if (gManual && f1 == 0) {
+    ec_write(0x62, ctrl & ~1);   // 0x0E & ~1 = 0x0E, writes back unchanged
+    gManual = false;             // yet software assumes auto was restored
+}
+```
+
+Clearing bit0 on `0x0E` does nothing; `gManual` is still set to `false`, so it never retries. If the fan happens to be at 0 RPM at that moment (manual write failure / EC rejection), **0 RPM persists indefinitely**, while reads report `manual=0`.
+
+Fix: write `0x62=0x00` + `0x34/0x35=0xFF`, read back to confirm the bit cleared; on failure keep `gManual` set and warn/retry. `[Code Verified]`
+
+### S3 No Watchdog — Manual Setpoint Persists Forever After Daemon Crash
+
+If `Zfan.app` exits or crashes, the kext stays in manual mode and the setpoint remains frozen at its last value; fans will not ramp up as temperature rises. `[Code Verified]`
+
+Fix: `kern.fanhb` (RW) heartbeat + 5 s kernel timer; 30 s without heartbeat → call S2's auto function; `stop()` also restores auto.
+
+### S4 No `0x63` Renewal — EC May Reclaim Manual Mode in ≤2 Minutes
+
+OmenMon (8E5F) reports `0x63` as a manual-mode countdown (95–119 s), which Zfan does not handle. The App only writes set when `|ΔT| ≥ 3°C` (`main.swift` tick), so at steady-state temperatures 2 minutes can pass without a write → if the countdown exists, EC reverts to auto while the App still displays manual. `[Hypothesis, to be confirmed in P1]`
+
+Fix: read `0x63` in P1 and run a 60 s / 120 s post-write observation to see if it reverts; if confirmed, renew in set and heartbeat (value to be calibrated).
+
+### S5 Outdated App Build Target
+
+`-target x86_64-apple-macosx12.0` at `build.sh:67` has no matching stdlib in Xcode 26. Change to `15.0` (verified passing); update `LSMinimumSystemVersion` in `Info.plist` to match.
+
+### S6 Non-Stable Read on Read Path + EC Write Inside Read Handler
+
+`cpp:524` uses `ec_read(0x62)` (not `ec_read_stable`), so an occasional `0x90` dirty read misclassifies manual as auto; also `ecfan_read` has write side effects (S2). Fix: use `ec_read_stable`; route auto-exit strictly through the write path / watchdog.
+
+### S7 (P2) Missing SMC Fan Keys
+
+Zfan does not publish `F0Ac` or other SMC fan keys, so iStat still cannot see the fans. Add a separate `FanSMC.kext` (reusing `GPUTemp.kext`'s `VirtualSMCAPI::addKey` pattern) or merge into `ECFanPMIO`; does not block control functionality.
+
+### S8 (Policy) Write sysctls Use `CTLFLAG_ANYBODY`
+
+`cpp:582-604` are all `ANYBODY`: any user can change fan speed / power limits. Acceptable for single-user personal machines (App avoids sudo); keep in fork and document in README; if tightened later, the App will need a privileged helper.
+
+## 4. Reuse Contract (Must Be Preserved When Editing Code)
+
+Keep names and formats unchanged so the App, CLI, and boot script need no edits:
+
+- `kern.ecfan`: `fan1=.. fan2=.. cpu=.. gpu=.. t2=.. ctrl=0x.. srp1=.. srp2=.. manual=0|1 err=..`
+- `kern.ecfan_set`: `auto` | `30..100`
+- `kern.ecpl`: `ospl=.. ospt=.. ofpt=.. hpcm=0x.. err=..`
+- `kern.ecpl_set`: `15..85` | `ospl:ospt` | `default` | `unlimited`
+- `kern.cppc`: `en=.. lowest=.. low_nl=.. nominal=.. highest=.. min=.. max=.. des=.. epp=.. est_max_mhz=..`
+- `kern.cppc_set`: `eco|office|balanced|full|reset` | `N` | `max=N` | `mhz=M` | `min=N` | `epp=N` | `min:max:epp`
+- `kern.cpupower` (W, string), `kern.cpufreq` (MHz, string)
+
+Also: App `setFan` clamps to 90, while the kernel clamps to 100 / 5000 RPM (`cpp:560-564`) — unify both caps at 90 in the fork.
+
+## 5. Do Not Copy Verbatim
+
+- `kern.wmipl`: author explicitly noted it deadlocks on macOS; dead code.
+- `kern.ecwrite` whitelist includes `0x30` (old comment misidentified it as PL1; it is actually battery `BTPL`), and the read path fetches the string before checking `newptr`; remove in fork or narrow whitelist to `0x34/0x35/0x37/0x38/0x62/0x95`.
+- Legacy EPP user client (`eppConnection`/`amd-epp`): depends on `SMCAMDProcessor`; keep as fallback only.
+- `setup.sh` ESP detection: `diskutil list | awk '/EFI EFI/ {print $NF; exit}'` assumes a single EFI and always mounts `/Volumes/EFI`; our script must inspect with `diskutil info` first to confirm the target disk.
+
+## 6. Fork Plan
+
+Directory: `tools/fanctl/` (verbatim vendored `upstream/` + our patches, preserving MIT license, author, and commit).
+
+Patch order:
+
+1. P0: `build.sh:67` target → `15.0`; update `Info.plist` `LSMinimumSystemVersion` accordingly.
+2. P0: S1 (manual bit), S2 (auto function), S6 (stable read).
+3. P0: S3 (`kern.fanhb` + timer + `stop()` revert to auto).
+4. After P1 probe: S4 (`0x63` semantics and renewal).
+5. P2: S7 (SMC keys).
+
+Verification gates (run at every step): `build.sh` → `check-kext.sh` → read-only `sysctl kern.ecfan` → post-install `kextutil -t` → `kill -9` daemon and verify 30 s revert to auto → `0x63` observation.
+
+## 7. Risks and Unknowns
+
+- **Raw EC concurrency with `AppleACPIEC 6.1`**: Zfan has its own `IOLock` but does not share it with `AppleACPIEC`; long-term use on the same board has no reported failures `[Hypothesis]`. Stress-test battery/temperature polling during P1 read-only phase and monitor whether `err` increases.
+- **`0x63` semantics unknown**: the only question P1 must answer; shipping without confirming only means "may revert after 2 minutes" — not fatal, but makes curves unreliable.
+- **Missing SMC keys**: affects visibility only, not control.
+
+## 8. References
+
+- Repository: https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06 (MIT)
+- This evaluation is based on source code and local measurements of commit `e46db91`; all line numbers refer to that commit.
+
+---
+
+<a id="简体中文"></a>
+
 # Zfan 复用评估（2026-12-09）
 
 > 对象：[xiaoyizpast/Hackintosh-OMEN-8f06](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06) `zfan/`，commit `e46db91f3e96b724ed944755e53a596f77d9297e`（2026-12-09 01:28，MIT）。

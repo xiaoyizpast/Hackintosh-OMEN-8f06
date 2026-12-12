@@ -1,10 +1,62 @@
+[English](#english) · [简体中文](#简体中文)
+
+<a id="english"></a>
+
+# Project Attribution & Authorship Matrix (CREDITS)
+
+This repository is officially co-maintained by **[@xiaoyizpast](https://github.com/xiaoyizpast)** (HP HyperX OMEN PRO 16 · Board `8F06` · Ryzen 9 9955HX + RTX 5060) and **[@Game-5040](https://github.com/Game-5040)** (HP OMEN 16-ap1xxx · Board `8F06` · Ryzen 9 9955HX + RTX 5070).
+
+To give transparent credit to every original author and upstream project, the tables below list the exact implementation source, original author, upstream repository, and license for every component in this repository.
+
+## 1. Co-Maintainer & Original Modules
+
+| Category | Module / Feature | Path in Repo | Implementation Summary | Original Author / Credit | Source Repository | License |
+|---|---|---|---|---|---|---|
+| **EFI & Boot** | OpenCore 1.0.9 Config & Board 8F06 Baseline | [`boards/8F06/EFI/`](boards/8F06/EFI/) | AM5 Zen 5 kernel patches, Quirks, NVRAM, multi-boot & `config.plist` v2.0.0 baseline | **@xiaoyizpast** & **@Game-5040** | `Hackintosh-OMEN-8f06` + `hackintosh-hp-8f06-macos26` | MIT |
+| **Power / ACPI** | AC Adapter & Charging Status (`SSDT-AC`) | [`boards/8F06/SSDT-AC/`](boards/8F06/SSDT-AC/) | Reads EC RAM `0x40` bit0 with `_PSR→XPSR` & `_Q20→XQ20` renames | **@xiaoyizpast** (verified by **@Game-5040**) | [Hackintosh-OMEN-8f06](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06) | MIT |
+| **Fan & Power** | `ECFanPMIO.kext` Kernel Driver | [`zfan/kext/`](zfan/kext/) | Direct HP 8F06 EC fan (`0x62/0x34/0x35`), CPU power limit (`0x37 OSPL / 0x38 OSPT`), all-core AMD CPPC `MSR 0xC00102B3`, RAPL & APERF/MPERF | **@xiaoyizpast** (architecture audit & safety recommendations by **@Game-5040**) | [Hackintosh-OMEN-8f06](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06) | MIT |
+| **Fan & Power** | **Zfan 3.1.1** Control Center | [`zfan/`](zfan/) | G-Helper-style SwiftUI app, sliders for CPPC/PL/fan curves, rootless NVRM RTX 50 clocks & P-State, battery total power, `nvmtl-boost` AC/battery auto-switch, self-check, logs & DMG | **@xiaoyizpast** | [Hackintosh-OMEN-8f06](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06) | MIT |
+| **Built-in Mic** | `ACPCapture.kext` + `ACPMicPlugin.driver` | [`mic/`](mic/) | AMD ACP6x/6.3 PDM DMA kext + CoreAudio HAL plugin (HPF/AGC/gate + Siri `'imic'` control) | **@Game-5040** | [Game-5040/acp6x-pdm-macos](https://github.com/Game-5040/acp6x-pdm-macos) | MIT |
+| **Shutdown Fix** | `S5UsbKill.kext` & Diagnostics | [`drivers/s5usbkill-macos/`](drivers/s5usbkill-macos/) & [`tools/s5usb/`](tools/s5usb/) | Proved macOS skips ACPI `_PTS` on 8F06; hooks IOKit PM tree `systemWillShutdown` to clear xHCI `PME_En/PME_Status` & enter D3hot | **@Game-5040** | [Game-5040/s5usbkill-macos](https://github.com/Game-5040/s5usbkill-macos) | MIT |
+| **GPU Temp** | `GPUTemp.kext` (Blackwell THERM → SMC) | [`drivers/gputemp-macos/`](drivers/gputemp-macos/) | Reads NVIDIA RTX 50 Blackwell THERM `0xAD0A90..A4` and publishes SMC `TG0D` / `TG0P` | **@Game-5040** (with Acidanthera Lilu/VirtualSMC SDK headers) | [Game-5040/gputemp-macos](https://github.com/Game-5040/gputemp-macos) | MIT (+ BSD-3-Clause vendor) |
+| **Continuity Camera** | Camera Effects & Wireless Desk View Shim | [`drivers/continuity-camera-caps/`](drivers/continuity-camera-caps/) | Userspace caps-only shim enabling Continuity Camera video effects & wireless Desk View | **@Game-5040** | [Game-5040/continuity-camera-caps](https://github.com/Game-5040/continuity-camera-caps) | MIT |
+| **Display 240Hz** | 2560×1600@240Hz + Scaled Retina HiDPI | [`tools/display-hidpi/`](tools/display-hidpi/) | Auto-detects panel EDID to generate Retina Display Override (`1440×900`..`2048×1280` @ 240Hz) and resolves Dock/Stage Manager/Electron flicker pitfalls | **@xiaoyizpast** | [Hackintosh-OMEN-8f06](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06) | MIT |
+| **Backlight** | Backlight Persistence Daemon | [`tools/brightness/`](tools/brightness/) | `bl`/`bw`/`ds` zero-fork watchdog & early boot restore LaunchDaemon | **@Game-5040** | [Game-5040/hackintosh-hp-8f06-macos26](https://github.com/Game-5040/hackintosh-hp-8f06-macos26) | MIT |
+| **Speaker EQ** | BlackHole + CamillaDSP 10-Band EQ | [`audio/`](audio/) | System-wide 10-band EQ approximating DTS:X Ultra tuning | **@xiaoyizpast** | [Hackintosh-OMEN-8f06](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06) | MIT |
+| **Clamshell** | Lid-Close External Display Daemon | [`tools/clamshell/`](tools/clamshell/) | Disables sleep on lid close & turns off internal panel backlight | **@xiaoyizpast** | [Hackintosh-OMEN-8f06](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06) | MIT |
+| **Wi-Fi Menu** | `WiFi Menu.app` (macOS 26.0 Fallback) | [`wifi-menu/`](wifi-menu/) & [`tools/wifimenu/`](tools/wifimenu/) | Menu bar client for non-native `MtkWlan` builds | **@xiaoyizpast** | [Hackintosh-OMEN-8f06](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06) | MIT |
+| **Utilities** | Verbose boot toggle, OC debug/release, picker tidy, I2C polling fix, HID diag, display mode enumerator, Wi-Fi CLI | [`tools/boot-verbose/`](tools/boot-verbose/), [`oc-debug/`](tools/oc-debug/), [`oc-fixes/`](tools/oc-fixes/), [`oc-picker-tidy/`](tools/oc-picker-tidy/), [`vi2c-patch/`](tools/vi2c-patch/), [`hidpi/`](tools/hidpi/), [`wifi/`](tools/wifi/) | Day-to-day maintenance & troubleshooting scripts (hardcoded paths sanitized during merge) | **@Game-5040** (portability cleanup by @xiaoyizpast) | [Game-5040/hackintosh-hp-8f06-macos26](https://github.com/Game-5040/hackintosh-hp-8f06-macos26) | MIT |
+| **Turnkey Installers** | Double-Click Win & macOS GUI Wizards | [`installer/`](installer/), [`fetch-kexts.py`](fetch-kexts.py), [`tools/kexts.json`](tools/kexts.json) | Built-from-scratch Windows WinForms wizard & macOS native dialog assistant with mirror fallback, non-destructive ESP writer, HP `bootmgfw` shim, auto SMBIOS, health check & rollback | **@xiaoyizpast** | [Hackintosh-OMEN-8f06](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06) | MIT |
+| **Technical Docs** | 22-Section Complete Guide + 8 Deep-Dive Reports + `snippets/` | [`docs/`](docs/) & [`snippets/`](snippets/) | Clean install 15→26, Ubuntu triple-boot, I2C polling analysis, AWDL logs & Zfan audit | **@Game-5040** | [Game-5040/hackintosh-hp-8f06-macos26](https://github.com/Game-5040/hackintosh-hp-8f06-macos26) | MIT |
+
+## 2. Upstream Open-Source & Third-Party Drivers
+
+> Third-party kexts and binaries are fetched directly from their official upstream releases on the user's machine; no GPL or proprietary binaries are redistributed in this repository.
+
+| Category | Component | Function | Upstream Author / Org | Official Repo | License |
+|---|---|---|---|---|---|
+| **Bootloader** | OpenCorePkg (1.0.9) | UEFI bootloader & ACPI/kernel injector | Acidanthera | [acidanthera/OpenCorePkg](https://github.com/acidanthera/OpenCorePkg) | BSD-3-Clause |
+| **GPU Acceleration** | NullMoth NVIDIA Driver (3.4.1) + 1401 + `nvmtl-boost` | RTX 50 Metal 4 acceleration, backlight, `NMXAudio`, GPU boost daemon | NullMoth | [nullmoth/nvidia-macos-driver](https://github.com/nullmoth/nvidia-macos-driver) / [nullmoth/1401](https://github.com/nullmoth/1401) | Upstream |
+| **Wireless Core** | `WTLWireless.kext` (0.15.5) | MT7925 Wi-Fi + native macOS menu + BT firmware loader | watchthelight-labs | [watchthelight-labs/WTLWireless](https://github.com/watchthelight-labs/WTLWireless) | ISC |
+| **AWDL & Continuity** | `WTLWireless` PR #17 AWDL, `LegionBtFix`, `BtLeDlFix`, `BtRpaFix`, `SidecarFix-NV` | AirDrop (`awdl0`/`llw0`), Universal Control, Sidecar, Apple Watch BLE RPA & BT compatibility fixes | **KSLengYu** | [KSLengYu/WTLWireless](https://github.com/KSLengYu/WTLWireless) · [Legion5Pro-2025-Hackintosh](https://github.com/KSLengYu/Legion5Pro-2025-Hackintosh) · [BtRpaFix-kext](https://github.com/KSLengYu/BtRpaFix-kext) · [SidecarFix-NV](https://github.com/KSLengYu/SidecarFix-NV) | MIT / Upstream |
+| **Bluetooth Base** | `BlueToolFixup.kext` (BrcmPatchRAM) | Non-Apple Bluetooth stack support on macOS 26 | Acidanthera | [acidanthera/BrcmPatchRAM](https://github.com/acidanthera/BrcmPatchRAM) | GPL-2.0 |
+| **Core Kext Stack** | `Lilu`, `VirtualSMC`, `SMCBatteryManager`, `WhateverGreen`, `BrightnessKeys`, `NVMeFix`, `RestrictEvents`, `VoodooPS2` | Core patching, SMC, battery, graphics utils, hotkeys, NVMe, CPU name, keyboard | Acidanthera | [github.com/acidanthera](https://github.com/acidanthera) | BSD-3-Clause / GPL-2.0 |
+| **AMD / AMFI** | `AMFIPass`, `AppleMCEReporterDisabler`, AMD Vanilla Patches | AMFI compatibility, disable Intel MCE, Zen 5 kernel patches | dhinakg / Dortania / AMD-OSX | [OpenCore-Legacy-Patcher](https://github.com/dortania/OpenCore-Legacy-Patcher) · [AMD_Vanilla](https://github.com/AMD-OSX/AMD_Vanilla) | BSD-3-Clause |
+| **EC Enabler** | `ECEnabler.kext` | Multi-byte EC field reads without DSDT splitting | 1Revenger1 | [1Revenger1/ECEnabler](https://github.com/1Revenger1/ECEnabler) | BSD-3-Clause |
+| **Trackpad** | `VoodooI2C` + `VoodooI2CHID` | Synaptics `SYNA3533` I2C multi-touch trackpad | VoodooI2C Team | [VoodooI2C/VoodooI2C](https://github.com/VoodooI2C/VoodooI2C) | GPL-3.0 |
+| **Ethernet** | `RealtekRTL8111.kext` | Realtek Gigabit Ethernet | Mieze | [Mieze/RTL8111_driver_for_OS_X](https://github.com/Mieze/RTL8111_driver_for_OS_X) | GPL-2.0 |
+| **USB Mapping** | `USBToolBox` + `UTBDefault` | USB port map engine | USBToolBox | [USBToolBox/kext](https://github.com/USBToolBox/kext) | BSD-3-Clause |
+| **Audio DSP** | BlackHole 2ch / CamillaDSP | Virtual loopback & 10-band DSP EQ | ExistentialAudio / HEnquist | [BlackHole](https://github.com/ExistentialAudio/BlackHole) · [CamillaDSP](https://github.com/HEnquist/CamillaDSP) | GPL-3.0 |
+
+---
+
+<a id="简体中文"></a>
+
 # 项目各部分实现方案与作者归属表单（CREDITS）
 
 本仓库由 **[@xiaoyizpast](https://github.com/xiaoyizpast)**（HP HyperX OMEN PRO 16 · 8F06 · Ryzen 9 9955HX + RTX 5060）与 **[@Game-5040](https://github.com/Game-5040)**（HP OMEN 16-ap1xxx · 8F06 · Ryzen 9 9955HX + RTX 5070）联合合并与共同维护。
 
 为清晰尊重每一位原创开发者与上游贡献者的成果，下表逐项列出本仓库**每一个模块、驱动、工具与文档的实现方案来源、原创作者、上游仓库及许可证**。
-
----
 
 ## 一、核心维护者联合共建与自研模块
 
@@ -27,11 +79,9 @@
 | **懒人部署体系** | Windows & macOS v2.0.0 双击图形化一键部署与完善向导 | [`installer/`](installer/)、[`fetch-kexts.py`](fetch-kexts.py)、[`tools/kexts.json`](tools/kexts.json) | 全新从零构建的 Windows WinForms 图形向导（双击 `.bat`）与 macOS 原生弹窗完善向导（双击 `.command`）：国内镜像自动容错、非破坏性写 ESP、HP `bootmgfw` 占位、SMBIOS 自动生成/继承、全系统体检与一键备份回滚（旧 `tools/windows/get-efi.ps1` 与 `tools/macos/get-efi.sh` 已弃用） | **@xiaoyizpast**（整合双方全套模块与 HP 8F06 固件实践） | [Hackintosh-OMEN-8f06](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06) | MIT |
 | **深度技术文档** | 22 节全新安装实战长文 + 连续互通/AWDL/Zfan 评估等 8 篇专题报告 + `snippets/` | [`docs/`](docs/) & [`snippets/`](snippets/) | 从 macOS 15→26 迁移、Ubuntu 三系统、触控板轮询原理、AWDL 攻关日志到 Zfan 复用评审 | **@Game-5040** | [Game-5040/hackintosh-hp-8f06-macos26](https://github.com/Game-5040/hackintosh-hp-8f06-macos26) | MIT |
 
----
-
 ## 二、上游开源社区与第三方驱动归属
 
-> 以下第三方内核扩展或用户态组件均由部署脚本在用户本机直接从官方仓库拉取，**本仓库不直接分发其 GPL 或闭源二进制文件**。
+> 以下第三方内核扩展或用户态组件均由安装向导在用户本机直接从官方仓库拉取，**本仓库不直接分发其 GPL 或闭源二进制文件**。
 
 | 分类 | 组件 / 驱动 | 实现功能 | 上游作者 / 组织 | 官方仓库 | 许可证 |
 |---|---|---|---|---|---|
@@ -47,7 +97,3 @@
 | **有线网卡** | `RealtekRTL8111.kext` | Realtek RTL8111 千兆有线网口 | Mieze | [Mieze/RTL8111_driver_for_OS_X](https://github.com/Mieze/RTL8111_driver_for_OS_X) | GPL-2.0 |
 | **USB 映射** | `USBToolBox.kext` + `UTBDefault.kext` | USB 端口映射引擎 | USBToolBox | [USBToolBox/kext](https://github.com/USBToolBox/kext) | BSD-3-Clause |
 | **音频辅助** | BlackHole 2ch / CamillaDSP | 虚拟声卡与 10 段实时 DSP 均衡器 | ExistentialAudio / HEnquist | [BlackHole](https://github.com/ExistentialAudio/BlackHole) · [CamillaDSP](https://github.com/HEnquist/CamillaDSP) | GPL-3.0 |
-
----
-
-> 如发现任何归属遗漏、链接变更或署名需修正，欢迎随时提交 Issue 或 PR，我们会第一时间补充完善。

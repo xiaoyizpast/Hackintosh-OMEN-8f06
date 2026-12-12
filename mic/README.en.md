@@ -1,3 +1,5 @@
+> **Bilingual (English + 简体中文) main document**: [`README.md`](README.md)
+
 # Built-in Microphone Driver (AMD ACP6x PDM Array)
 
 [简体中文](README.md) · **English**

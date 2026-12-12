@@ -1,3 +1,5 @@
+> **Bilingual (English + 简体中文) main document**: [`README.md`](README.md)
+
 # Speaker EQ: BlackHole + CamillaDSP
 
 Free system-wide EQ for the HP HyperX OMEN PRO 16 (8F06 / ALC245) on macOS.

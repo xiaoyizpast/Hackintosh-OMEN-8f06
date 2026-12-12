@@ -1,3 +1,5 @@
+> **English-first bilingual version / 英语前置双语主文档**: [`README.md`](README.md)
+
 # S5UsbKill —— 让 macOS 关机后不再自己上电
 
 

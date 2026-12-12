@@ -1,3 +1,773 @@
+[English](#english) · [简体中文](#简体中文)
+
+<a id="english"></a>
+
+# Continuity AWDL Driver Change Log
+
+> Recorded: 2026-12-05 16:20 (Asia/Shanghai)
+> Machine: `MacBookPro16,2` / AMD Ryzen 9 9955HX / macOS 26.7.3 `25G342` / xnu `12377.161.15.701.48~2`
+> Base: `watchthelight-labs/WTLWireless` 0.15.5 + `KSLengYu/WTLWireless` PR #17 `bbbeb1c`
+> Goal: Add AWDL support to this MT7925 machine to enable AirDrop, Continuity Camera/Microphone, and Sidecar
+
+---
+
+## 1. One-Sentence Conclusion
+
+**AWDL has progressed from "unable to create interface" to "Mac can create `awdl0`/`llw0`, send/receive AWDL MIFs, and mutually discover with iPhone"; however, actual AirDrop file transfers still fail, the iPad side stays stuck on Waiting, and Continuity Camera/Microphone/Sidecar have not yet completed runtime verification.**
+
+The issue is no longer "the driver lacks AWDL", but rather that **the AWDL discovery layer is mostly working while the data layer / peer resolution is not finished yet**.
+
+---
+
+## 2. Current Implementation Status
+
+| Feature | Status | Evidence Level |
+|---|---|---|
+| `awdl0` creation | ✅ | Verified: `ifconfig awdl0` exists, `flags=8843<UP,...>` |
+| `llw0` companion creation | ✅ | Verified: `aa:aa:03:00:00:00`, UP/RUNNING, has IPv6 link-local |
+| Mac receives AWDL MIF | ✅ | Verified: `MtkAwdlAct mif 49`, iPad/iPhone appear in `MtkAwdlPeers` |
+| Mac sends periodic MIF | ✅ | Verified: `MtkAwdlStats ... miftx 284` continuously incrementing |
+| iPhone sees Mac (A/B stock + Everyone) | ✅ | Verified: Mac appears in iPhone AirDrop list |
+| Actual AirDrop transfer | ❌ | Failed: `MtkAwdlData rx 0`, both iPad and Mac hang on Waiting |
+| Continuity Camera | ⚠️ Enumerated, no frames | `ContinuityCaptureAgent` running, AVFoundation enumerates iPhone camera; frame capture unverified |
+| Continuity Microphone | ⚠️ Enumerated, no audio | `SPAudioDataType` lists iPhone mic; system input still defaults to AMD PDM |
+| Sidecar | ⚠️ Dependencies installed, unverified | `SidecarFix-NV` installed; AWDL/LLW data layer not yet working |
+| Universal Control / Handoff / Clipboard | ❌ | Depend on the same AWDL data layer; not tested individually |
+
+---
+
+## 3. Why Not Write a Driver From Scratch
+
+Implementing AWDL from scratch requires simultaneously reverse-engineering and implementing:
+
+1. `IO80211Family` / `IO80211AWDLPeerManager` private virtual function contracts (571-slot vtable, instance size `0x130`);
+2. `wifip2pd` peer election, Master Indication Frame (MIF), PSF, and service discovery;
+3. MT7925 firmware ROC (remain-on-channel), `STA_REC`, Block Ack (BA), and TXS completion;
+4. Single-radio time-division coexistence between AWDL and infrastructure (`en1`).
+
+`DrogaBox/RTL8814Native` is still stuck at "creates `awdl0`, `enableAWDL`, zero over-the-air peers" after 90 commits; `WCN7850-macOS` using GPL `ForbiddenItlwm` AWDL only reaches 58 kB/s. **An independent rewrite is unrealistic.**
+
+The pragmatic path is: **build on top of PR #17's AWDL skeleton to add LLW, MIF broadcasting, data TX/BA, and per-build ABI support**.
+
+---
+
+## 4. Code Changes Overview
+
+Working copy: `wtl/awdl/WTLWireless` (based on PR #17 `bbbeb1c`, branch working tree).
+`git diff --stat`:
+
+```text
+ src/core/MtkNet.cpp                |  58 ++++++++++++++--
+ src/core/WTLWireless.hpp           |  11 +++-
+ src/native/WTLWirelessAwdlIf.cpp   | 132 +++++++++++++++++++++++++++----------
+ src/native/WTLWirelessAwdlIf.hpp   |  10 ++-
+ src/native/WTLWirelessNative.cpp   |  55 ++++++++++++++++
+ src/native/WTLWirelessNative.hpp   |   4 ++
+ src/native/WTLWirelessNativeIf.cpp |  12 +++-
+ 7 files changed, 237 insertions(+), 45 deletions(-)
+```
+
+### 4.1 Enable Path: `setInterfaceEnable` Pushes Core State
+
+`IO80211AWDLPeerManager` drives AWDL via `setInterfaceEnable()`, not `enable()`. PR #17's original implementation only called `super`, so core never received `awdl_set_state`; `awdl0` existed but `MtkAwdlVif up 0`.
+
+`src/native/WTLWirelessAwdlIf.cpp:343`:
+
+```cpp
+void WTLWirelessAwdlIf::setInterfaceEnable(bool enabled) {
+    nativeTrace(ctl, "awdl:setInterfaceEnable=%u llw=%u", enabled, llwMode);
+    super::setInterfaceEnable(enabled);
+    if (!llwMode) {
+        pushCoreAwdlState(enabled);
+        if (enabled) enableDatapath(); else disableDatapath();
+    }
+}
+```
+
+Symmetric state pushes were also added to `enable()` / `disable()` / `setRunningState()`. `pushCoreAwdlState()` invokes `ops7->awdl_set_state(core, on, mac, socialCh)` via `coreLoop()->runAction(gatedSetAwdlState)`.
+
+> Note: `nativeCall(ctl, 'A', ...)` is only a trace helper that writes to `MtkNativeCalls`, **not a core op**; initially misassuming it pushed state wasted a detour.
+
+### 4.2 AWDL Data TX Packet Drop Fix
+
+PR #17's `submitPackets()` submitted packets via asynchronous `runAction(gatedTxAwdlData)` and immediately read `t.result`; since the default value was `MTK_TX_DROPPED`, **every TX packet was treated as failed and dropped**. This was the direct reason AirDrop was "visible but unable to transfer".
+
+From `src/native/WTLWirelessAwdlIf.cpp:391`, changed to:
+
+```cpp
+uint32_t WTLWirelessAwdlIf::submitPackets(IOSkywalkPacket *const *packets, uint32_t count) {
+    if (txInFlight) return 0;
+    // Copy packets into pendingTx, set txInFlight, then submit asynchronously
+    txInFlight = true;
+    ...
+    return count;
+}
+```
+
+`gatedTxAwdlData` actually calls `ops8->awdl_tx_data`, tracks `dataTxOkCount` / `dataTxDropCount`, clears `txInFlight`, and arms `txTimer->setTimeoutMS(1)`; `txTick` only re-arms the timer while `txInFlight` is set, preventing premature `completeTx` packet release.
+
+### 4.3 LLW Companion Interface (Data Channel for Camera / Sidecar)
+
+Apple's AWDL Camera and Sidecar use `llw0` (companion low-latency Skywalk interface), not the `awdl0` control queue.
+
+Added `WTLWirelessNative::createLlwInterface()` (`src/native/WTLWirelessNative.cpp:424`):
+
+```cpp
+static const uint8_t llwAddr[6] = { 0xaa, 0xaa, 0x03, 0x00, 0x00, 0x00 };
+WTLWirelessAwdlIf *llw = WTLWirelessAwdlIf::withOptions(this, (const ether_addr *)llwAddr, "llw", true);
+...
+llw->setParentInterface(awdl);
+llw->setLowLatencyEnabled(true);
+awdl->setCompanionLowLatencySkywalkInterface(llw);
+```
+
+Toggle: `mtkllw` defaults to 1 (creates `llw0` when AWDL is enabled); `mtkllw=0` disables it.
+RX demux: `WTLWirelessNativeIf.cpp:480` `cbRxAwdlData()` routes frames whose source/destination MAC is `aa:aa:03:00:00:00` to `llw0`, and the rest to `awdl0`.
+
+LLW handling inside `WTLWirelessAwdlIf`:
+
+- `withOptions(..., bool lowLatency)` sets interface id 3 and BSD prefix `llw`;
+- `enable`/`disable` skip `pushCoreAwdlState` (LLW does not participate in election);
+- `awdlTick` only pumps TX/RX for LLW, skipping PSF/election;
+- `startWithInfo` calls `setLowLatencyEnabled(true)`.
+
+> This covers the "interface layer": `llw0` registers, gets its MAC, and attaches the companion pointer; **whether Camera actually produces frames is not yet verified**. Per the author's testing, Camera/Sidecar also depend on unpushed core changes (LLW TID 7/AC_VO TX BA, sampled TXS, 7-slot ROC, `rtgOnInfra`).
+
+The recommended TID 7 core changes have also been added:
+
+- Added `uint8_t tid` to `AwdlDataTxItem` (`src/core/WTLWireless.hpp:580`);
+- `opAwdlTxData` sets `tid=7` for the LLW MAC;
+- `txAwdlDataFrame(..., uint8_t tidHint)` forces `qos=true, tid=tidHint&7` on non-control frames.
+
+### 4.4 Active MIF Broadcasting from Mac (Addressing "iPad Cannot See Mac")
+
+Problem: Mac receives iPad's MIFs (`MtkAwdlAct mif` increments), but iPad does not receive Mac's MIFs, so this Mac does not appear in iPad's AirDrop list. **MIF is one-way.**
+
+Workaround:
+
+1. Core saves the last received MIF payload:
+   - `src/core/MtkNet.cpp:2036` `awdlCopyLastMif()`;
+   - Inside `rxAwdlCheck()`, when `f[24]==0x7f && f[30]==3`, copies bytes starting at `f+32` into `awdlLastMif[1024]`.
+2. Native reconstructs and broadcasts a MIF every ~120 ms using this payload:
+   - `src/native/WTLWirelessAwdlIf.cpp:872` `sendPeriodicMif()`;
+   - Destination MAC = broadcast, source MAC = local `awdlMac`, `f[24]=0x7f`, `f[26..28]=00 17 f2 08`, `f[30]=0x03`;
+   - Payload starts at offset **32** (MIF layout; cannot use the action frame offset of 40);
+   - Added `miftx` counter to `MtkAwdlStats`.
+3. Called alongside `sendPeriodicPsf()` inside `awdlTick()`.
+
+**This is a stopgap**: directly replaying the last peer MIF payload makes Mac transmit "MIF-like frames", but does not guarantee valid service TLVs; if iPad still cannot see Mac, we must capture a full MIF and construct the AirDrop service TLV properly.
+
+### 4.5 AWDL Statistics & Debug Properties
+
+Added in core (`MtkNet.cpp` / `WTLWireless.hpp`):
+
+- `MtkAwdlAct`: `all/short/mif/ba/add/skip/last MAC/len/f24`;
+- `MtkAwdlStats ... miftx`: count of MIFs sent by Mac;
+- `MtkAwdlVif` expanded with `up/dev/bss/flt/acq/ab/rocst/grants/rocrx/snif`;
+- `MtkAwdlStats` expanded with `sync/ch/aw/afs/miftx`.
+
+Read with:
+
+```bash
+ioreg -l -w0 | grep -E 'MtkAwdl(Act|Peers|Data|Ba|Stats|Vif)'
+```
+
+---
+
+## 5. Key Runtime Evidence
+
+### 5.1 Channel Mismatch Was the First Culprit
+
+Mac defaulted to pinning AWDL on **ch 149**, while iPad/iPhone were on **44/6**, so MIFs were never received.
+
+Added `mtkawdlch` in `src/core/MtkNet.cpp:1928`:
+
+```cpp
+uint32_t forceCh = 0;
+PE_parse_boot_argn("mtkawdlch", &forceCh, sizeof(forceCh));
+if (forceCh >= 1 && forceCh <= 165) socialCh = (uint8_t)forceCh;
+```
+
+After setting `mtkawdlch=44`:
+
+```text
+MtkAwdlAct   = all 114 short 0 mif 109 add 109 skip 5 last ae:a5:d0:41:72:17 len 928 f24 7f
+MtkAwdlPeers = 7217:w2:a1:r-35:c44
+```
+
+`f24 7f` is an AWDL MIF; the peer appeared, proving the discovery layer worked.
+
+### 5.2 Mac Sends MIFs, But Transfers Still Get No Reply
+
+Latest run (MIF broadcast build):
+
+```text
+MtkAwdlStats = rxq 50 rxinj 50 ... dtx 50 ... sync 1 ch 149 aw 846 afs 0 miftx 284
+MtkAwdlAct   = all 75 ... mif 49 ... last 30:7b:ac:af:ae:f1 len 33 f24 03
+MtkAwdlPeers = ff59:w2:a1:r-32:c44
+MtkAwdlData  = rx 0 tx 50 drop 0 exp 0 held 0 q 0 dup 0 pdup 0
+MtkAwdlBa    = rx a0 s0 w0 buf 0 dup 0 to 0 bar 0 del 0 | tx s0 w2:q1:st0:r0
+```
+
+Interpretation:
+
+- `miftx 284`: Mac is indeed sending periodic MIFs;
+- `rx 0`: iPad returned zero data frames;
+- `MtkAwdlBa tx s0`: TX BA session was never established (`s0`);
+- The last entry in `MtkAwdlAct` (`f24 03`) is a BA frame, not a MIF — indicating the most recent received frames were BA from AP/peer rather than fresh MIFs.
+
+> Note: `ch 149` in `MtkAwdlStats` above was a stale value from `MtkAwdlVif` dev info; `mtkawdlch=44` was actually active, as confirmed by ongoing `mif` counts in `MtkAwdlAct` and entries in `MtkAwdlPeers`.
+
+### 5.3 A/B Proof: "Stock Can Discover, TX Fix Needed to Send"
+
+- Stock A/B (only adding `setInterfaceEnable`): iPhone **can see Mac**, but transfers fail;
+- Stock + `txInFlight` fix: TX packets are no longer dropped, but still no return packets;
+- Conclusion: the discovery path and TX path are separate; "visibility" alone cannot be used to judge whether the driver works.
+
+---
+
+## 6. Build & Installation
+
+### 6.1 Build
+
+```bash
+cd wtl/awdl/WTLWireless
+ABI=25G332 ./build.sh
+```
+
+`ABI=25G332` must be specified explicitly: the repo has no `abi/25G342` directory; `25G332`'s `abi.json` specifies `Xnu` = `xnu-12377.161.15.701.48~2`, matching our local `25G342` kernel, so the runtime ABI guard matches by XNU string and loads cleanly.
+
+### 6.2 Current Artifacts
+
+Path: `wtl/awdl/dist/WTLWireless-AWDL-0.15.5-25G332.kext`
+
+```text
+core   sha256 6ebf9a1667d385892ca4649a61915d9443610147bf8d98c31d31dd141f3f288b
+native sha256 774fd5b3c91749741ecd53a0dde50ff82d9bda262edf9cb0c1c51e55c9cee5c2
+bt     sha256 670632a237894214da9de01f4e3e9ccd30395dd3a5e560cd846404e2f3468c23
+```
+
+`bash tools/wf/check-kext.sh ...` PASS.
+
+### 6.3 Installation
+
+```bash
+sudo bash wtl/awdl/install-awdl.sh install --awdl
+```
+
+This script:
+
+- Backs up to `wtl/awdl/backup/<ts>/`;
+- Copies the 3 kexts to `EFI/OC/Kexts/WTLWireless.kext` on ESP;
+- Enables the three WTL entries under `Kernel > Add` in `config.plist`;
+- Writes boot-args: `mtkawdl=1 mtkllw=0 mtkawdlch=44`;
+- Verifies per-binary sha256 and runs `plutil -lint`;
+- Generates a rollback script.
+
+Current ESP backup: `wtl/awdl/backup/20261205-160939`.
+
+### 6.4 Rollback
+
+```bash
+sudo bash wtl/awdl/install-awdl.sh rollback
+# or specify a backup
+sudo bash wtl/awdl/install-awdl.sh rollback wtl/awdl/backup/20261205-160939
+```
+
+`EFI/WTL-AWDL-ROLLBACK/` also exists on the ESP (old config + old kexts + `RESTORE.txt`).
+
+---
+
+## 7. Current Boot Arguments
+
+```text
+-amfipassbeta revpatch=sbvmm,cpuname nvfb=1 nvaccel=1 nvfbheads=4
+-nvkmsnosmooth amfi_get_out_of_my_way=0x1 amfi=0x80 ipc_control_port_options=0
+gfxrst=4 mtkfe=native mtknativeif=1 nvrmacpibl=1 revcpu=1 nvfbhidpi=1
+-vi2c-force-polling s0ar=1 nvrmtgp=1 nvfbvrr=1
+mtkawdl=1 mtkllw=0 mtkawdlch=44
+```
+
+- `mtkawdl=1`: enable AWDL;
+- `mtkllw=0`: currently disable companion `llw0` to get AirDrop working first;
+- `mtkawdlch=44`: pin AWDL social channel to 44 (matching iPhone/iPad).
+
+---
+
+## 8. Sidecar / Camera / Microphone
+
+### 8.1 Device Enumeration
+
+- `system_profiler SPCameraDataType` lists `"iPhone 12 mini" Camera` (`iPhone13,1`, `319B2347-BA74-4122-9590-AB2E00000001`);
+- `system_profiler SPAudioDataType` lists `"iPhone 12 mini" Microphone` (1ch/48kHz);
+- `ContinuityCaptureAgent` is running;
+- Terminal lacks camera TCC permission so automated frame capture cannot run; default system input remains `AMD ACP PDM Microphone`.
+
+### 8.2 SidecarFix-NV
+
+Installed `KSLengYu/SidecarFix-NV` (Apache-2.0, pure userspace):
+
+- Original `libnvencvt.dylib` backed up as `libnvencvt_user.dylib` (md5 `655126764c681592ba234a38054a8cf7`);
+- Replaced `libnvencvt.dylib` md5 `e2c29eb25603a39b1dd08409e212ed6a`, `strings` contains `SidecarFix-NV`;
+- sysctl `debug.nvaccel_pageoff_unlocked_wait=1`;
+- LaunchDaemon `com.sidecarfix-nv.sysctl` loaded.
+
+This addresses Sidecar's HEVC 4:4:4 encoding issue; **while the AWDL/LLW data layer is broken, Sidecar still cannot connect**.
+
+---
+
+## 9. Known Failures & Lessons Learned
+
+1. **`nativeCall` is not a core call**: it only writes trace logs; `awdl0` came up with `MtkAwdlVif up 0` because `awdl_set_state` was never pushed.
+2. **Async `runAction` + immediate result read**: drops all TX packets; requires `txInFlight` gating.
+3. **Channel mismatch**: Mac on 149 while iPhone/iPad on 44/6 prevents MIF reception; `mtkawdlch` is an essential knob.
+4. **One-way MIF**: Mac hears iPad, iPad doesn't hear Mac; active MIF broadcast is required.
+5. **`llw0` steals AWDL service requests**: `wifip2pd` sends `AWDL_PEER_SERVICE_REQUEST` to `llw0`, starving `awdl0`; keep `mtkllw=0` while debugging AirDrop.
+6. **Do not mix variables in A/B tests**: `DiscoverableMode=Everyone` requires writing `SDAirDropEveryoneModePrivacyAlertHasShownKey=1`, otherwise `sharingd` deletes it on restart; lock `sharingd` state during A/B runs.
+7. **`T` in `nm -g` does not mean kext-linkable**: `apple80211setCOMPANION_SKYWALK_IF_CREATE` is private in the KC and fails `linkcheck` with `not exported by the collection`; do not force-call it.
+8. **Audio dropouts are unrelated to AWDL**: AirPlay still drops even with `awdl0 down`; do not blame AWDL for it.
+
+---
+
+## 10. Next Steps (By Priority)
+
+### P0: Transfer an Actual File Over AirDrop
+
+Currently `miftx` is incrementing and `MtkAwdlPeers` lists peers, yet `MtkAwdlData rx 0` and `MtkAwdlBa tx s0`.
+
+To investigate:
+
+1. Does iPad "not see Mac", or "see Mac and hang on Waiting when sending"?
+   - Not seen → MIF service TLV is wrong; capture and parse a full MIF;
+   - Seen but Waiting → data/BA path; inspect ACKs in `MtkAwdlDataTxs` and `MtkAwdlBa`.
+2. Enable `MtkNativeTrace` to inspect `awdl:tx_data` return codes and whether `awdl:ba_req` fires;
+3. If BA fails to establish, check `tid` in `awdlDataTxQ` and `awdl_tx_ba_request` conditions (`qosOn`/`txDataSeen`/`txUcCount>=8`);
+4. Cross-check with iPhone (already proven visible in A/B) to rule out iPad-side AirDrop caching.
+
+### P1: Continuity Camera / Microphone
+
+Once the data layer works:
+
+- Bring up `llw0` (`mtkllw=1`);
+- Capture `ContinuityCaptureAgent` / `AVConference` logs to verify SNAP frames on `llw0`;
+- If camera shows black screen, add the author's unpushed LLW TID 7 TX BA / sampled TXS / 7-slot ROC;
+- Verify via `AVFoundation` enumeration + first-frame capture without relying on GUI.
+
+### P2: Sidecar
+
+- Verify `SidecarFix-NV`'s `libnvencvt` is loaded by `SidecarDisplayAgent`;
+- Test both wired and wireless once;
+- If stuck at pairing, fix the AWDL data layer before debugging encoding.
+
+### P3: Universal Control / Handoff / Universal Clipboard
+
+Share the same AWDL + LLW data layer; verify after Camera works.
+
+---
+
+## 11. Key Files Index
+
+| File | Purpose |
+|---|---|
+| `wtl/awdl/WTLWireless/src/native/WTLWirelessAwdlIf.cpp` | AWDL VIF, TX/RX, MIF broadcast, LLW mode |
+| `wtl/awdl/WTLWireless/src/native/WTLWirelessAwdlIf.hpp` | VIF interface & counters |
+| `wtl/awdl/WTLWireless/src/native/WTLWirelessNative.cpp` | `awdl0`/`llw0` creation and start/stop |
+| `wtl/awdl/WTLWireless/src/native/WTLWirelessNativeIf.cpp` | LLW RX demux |
+| `wtl/awdl/WTLWireless/src/core/MtkNet.cpp` | `awdl_set_state`, TX/RX, BA, MIF storage |
+| `wtl/awdl/WTLWireless/src/core/WTLWireless.hpp` | Core structs, `AwdlDataTxItem.tid` |
+| `wtl/awdl/install-awdl.sh` | Install / rollback / boot-args |
+| `wtl/awdl/postboot.sh` | Post-reboot telemetry collection |
+| `wtl/awdl/capture-logs.sh` | One-shot capture of `sharingd`/`wifip2pd`/AirDrop logs |
+| `wtl/awdl/dist/` | Build artifacts and SHA256 checksums |
+| `wtl/awdl/backup/` | Pre-install backups |
+
+---
+
+## 12. Licensing
+
+- New `WTLWireless` files: ISC;
+- `KSLengYu/SidecarFix-NV`: Apache-2.0;
+- `ForbiddenItlwm` / `RTL8814Native` / `WCN7850-macOS`: GPL-2.0 — **read for ideas only, never copy code**.
+
+---
+
+## 13. 2026-12-05 16:2x: Channel-Following Fix (Root Cause of One-Way MIF)
+
+### Observations
+
+- `en1` is actually operating on **ch149 (5GHz, 80MHz)** (`system_profiler SPAirPortDataType`).
+- Peer `ff59` (iPad) PSF schedule: `MtkAwdlSync ... ch=149,149,149,0,0,0,0,149,6,...`,
+  `MtkAwdlLastSub13 ch 149`, `MtkAwdlPeerRx c149` — peer is on **149/6**, not 44.
+- Mac was pinned to 44 by `mtkawdlch=44`: `MtkAwdlLastTx ch 44` (MIF sent on 44),
+  `MtkAwdlGrant ... 0x2c` (ROC granted on 44).
+- Mac received peer PSF/MIF only incidentally during ROC gaps while parked on 149;
+  all of Mac's own MIF/PSFs went out on 44 where the peer never listened → one-way MIF, discovery falling back to BLE.
+- `MtkAwdlDataTxs w18` (wcid `0x18` = `AWDL_BMC_WCID`) and no `MtkAwdlUcTxs`:
+  **not a single AWDL unicast data frame was ever transmitted**, so BA/transfer couldn't even begin.
+
+### Changes (`src/core/MtkNet.cpp`)
+
+1. `opAwdlSetState`: when `linkUp && tgtCh > 14`, set `socialCh = tgtCh`, no longer hard-overridden by `mtkawdlch`;
+   added `mtkawdlforce=1` as an explicit override escape hatch (off by default).
+2. `awdlService`: when `tgtCh` changes after roaming, automatically follow with `awdlSocialCh` and set `awdlDevDirty`
+   to re-issue `UNI_DEV_INFO/BSS_INFO(RLM)`; previously the channel was computed only once at enable time.
+3. Added `MtkAwdlCh = "soc %u tgt %u roc %u link %u scan %u tune %u"` to inspect core channel state directly.
+
+### Install Script
+
+- `install --awdl` no longer adds `mtkllw=1` automatically (`llw0` steals `AWDL_PEER_SERVICE_REQUEST`);
+  switched to fixed `mtkllw=0`, and removed legacy `mtkawdlch=` entries (now follows infra channel).
+
+### Artifacts
+
+- core `b425ea4c702aad04ca9e956c3c4785eab10d36a0fa8499ed733b233a8e5cb80c`
+- native `774fd5b3…`, bt `670632a2…` (unchanged)
+- `bash tools/wf/lint.sh` PASS, `check-kext.sh out/WTLWireless.kext` PASS.
+
+### Acceptance (Post-Reboot)
+
+```bash
+bash wtl/awdl/postboot.sh
+```
+
+Expected: `MtkAwdlCh soc 149 tgt 149 roc ...`; `MtkAwdlLastTx ch 149`;
+peer still appears in AirDrop; after sending a file, `MtkAwdlData rx > 0` and `MtkAwdlUcTxs` / `MtkAwdlBa tx s>0` appear.
+
+Rollback: `sudo bash wtl/awdl/install-awdl.sh rollback wtl/awdl/backup/<timestamp>` then reboot.
+
+---
+
+## 14. 2026-12-05 16:3x: Peer Registration + Channel 6 Rendezvous
+
+### Observations (New core `b425ea4c`, post-reboot 16:28–16:35)
+
+- Channel following works: `MtkAwdlCh="soc 149 tgt 149 roc 149 link 1 scan 0 tune 0"`,
+  `MtkAwdlLastTx ch 149`, `MtkAwdlGrant ... 0x95` (ROC granted on 149).
+- Yet AirDrop to iPhone 12 mini still failed: `sharingd` logged `Ask timed out` (16:28:57),
+  16:29:02 `airdrop.send-finish failureSubType=missingEndpoint` — stuck at **Bonjour/discovery**,
+  not transfer interruption.
+- `MtkAwdlPeers="none"`, whereas core `AWDLStateDump ... peers:1`; `MtkAwdlDataTxs` showed only
+  `w18` (`AWDL_BMC_WCID`), all unicast degraded to broadcast, `MtkAwdlBa tx s0`, and `ndp -an` showed only self.
+- `MtkAwdlMgmtSub="... 13:4/5"`: only single-digit action frames received overall — Mac stayed on 149
+  while the peer's PSF/MIFs were mainly on **ch 6**, so we barely heard them (`MtkAwdlAct mif 0`).
+- Core's own advertised `MtkAwdlChanSeq="6 0 149 0 0 0 0 0 6 0 149 0 0 0 0 0"`
+  expects ~25% of time on ch 6 and 75% on 149, yet we never visited ch 6, so peers aligning to our PSF missed us too.
+
+### Changes (`src/core/MtkNet.cpp`)
+
+1. In `rxAwdlCheck`, after filtering our own SA, call `noteAwdlPeer(..., true, logCh)` for any valid vendor action SA,
+   instead of relying solely on the (untriggered) registration branch in `rxFrame`; an empty peer table directly caused unicast downgrade and missing BA.
+2. In `awdlService`'s `rtgOnInfra` branch: change `wantCh` to **6** when `(awdlDwellPhase & 3) == 3` (previously 149),
+   performing an 80–100 ms ROC to the social channel every ~4 dwells for mDNS and MIF TX/RX, staying on 149 otherwise.
+
+### Artifacts
+
+- core `1584697ed04e0664f217c774fac0cac007e1fdd278aebf83796031d4745d7793`
+- native `59f0e28f89fcbe8823e5af7e30c4c762a630df0b45a7f2909be11c6ede0c2ea6` (`sendPeriodicMif` no longer replays received MIFs: their body lists the peer as master, so broadcasting them from our MAC effectively announced a second master; genuine master MIFs go through `handleOobRequest` constructed by core), bt `670632a2…`; `lint.sh`/`check-kext.sh` PASS; `dist` synced.
+
+### Acceptance
+
+After reboot, `MtkAwdlPeers` should show `ff59:w2`; after transfer, `MtkAwdlDataTxs` shows `w2`,
+`ndp -an` shows the peer, and `MtkAwdlData rx>0`; if `MtkAwdlAct mif` stays 0, channel 6 rendezvous slots are misaligned and the next step is exact 16-slot rotation following `MtkAwdlChanSeq`.
+
+## Appendix A: Common Commands
+
+```bash
+# Status
+ioreg -l -w0 | grep -E 'MtkAwdl(Act|Peers|Data|Ba|Stats|Vif)'
+ifconfig awdl0; ifconfig llw0
+nvram boot-args
+
+# Bring up AWDL (AirDrop also brings it up on demand)
+sudo ifconfig awdl0 up
+
+# Logs
+sudo bash wtl/awdl/capture-logs.sh
+log show --last 5m --predicate 'process == "sharingd" OR process == "wifip2pd"'
+
+# Install / Rollback
+sudo bash wtl/awdl/install-awdl.sh install --awdl
+sudo bash wtl/awdl/install-awdl.sh rollback
+```
+
+## Appendix B: Acceptance Criteria
+
+| Stage | Pass Criteria |
+|---|---|
+| AWDL up | `ifconfig awdl0` UP; `MtkAwdlVif up 1` |
+| Discovery | Local Mac appears in peer's AirDrop list; `MtkAwdlAct mif` increments |
+| Transfer | `MtkAwdlData rx > 0`; actual file arrives |
+| Camera | `AVCaptureDevice` captures frames from iPhone |
+| Microphone | `AVAudioEngine` captures audio from iPhone |
+| Sidecar | iPad connects as extended display / Sidecar |
+
+## 15. 2026-12-05 17:18 Audio Rollback: Channel 6 Visits Disabled by Default
+
+**Symptom**: Playing audio from iPhone to this Mac (AirPlay) connects, then "drops out after a few seconds".
+
+**Cause**: In the previous iteration, to rendezvous on the peer's social channel (6), `awdlService` switched to ch 6 for ~80 ms ROC once every 4 dwells while `rtgOnInfra` (parked on `en1`'s ch 149). AirPlay audio streams over `en1` infrastructure and is very sensitive to periodic off-channel excursions.
+
+**Change** (`src/core/MtkNet.cpp` `awdlService`):
+
+```cpp
+static int awdlCh6Visits = -1;
+if (awdlCh6Visits < 0) { uint32_t v = 0; PE_parse_boot_argn("mtkawdlch6", &v, sizeof(v)); awdlCh6Visits = v ? 1 : 0; }
+uint8_t wantCh = awdlTuneCh ? awdlTuneCh
+    : (rtgOnInfra ? ((awdlCh6Visits && ((awdlDwellPhase & 3) == 3)) ? 6 : tgtCh) : ...);
+```
+
+Default `mtkawdlch6=0`: stay parked on 149 without going off-channel; add `mtkawdlch6=1` and reboot when ch 6 rendezvous is needed for AWDL discovery.
+
+**Build**: core `0671178cb5634bfad5d76081e8d5b2aa3002a3d7a12500b1e5ea7df69aa67919`; native/bt unchanged. `lint.sh` and `check-kext.sh` PASS; `dist/` and `SHA256SUMS.txt` synced.
+
+**Install/Rollback**: `sudo bash wtl/awdl/install-awdl.sh install --awdl && sudo reboot`; rollback `sudo bash wtl/awdl/install-awdl.sh rollback`.
+
+**Acceptance**: Continuous audio playback without dropouts; `MtkAwdlRoc` stops growing (no ch 6 visits); `MtkAwdlCh` stays `soc 149 tgt 149`; Mac→iPhone/iPad AirDrop still works.
+
+**Remaining**: Reverse AirDrop (iPhone/iPad discovering this Mac) is blocked by BLE advertising — see `STATE.md` 17:1x diagnosis, unrelated to this section.
+
+## 16. 2026-12-05 17:32 Audio Dropouts: Stop Full-Band Scans While Associated
+
+**Log Evidence**: Playback started at 17:22:30; at 17:22:35.6 `airportd` initiated `IO80211ScanManager::startScan` (`awdl0: setScanningState:: Scan request from ScanManagerFamily`, 21.5 s since previous); at 17:22:36.7 the kernel overlaid the scan onto the AWDL channel sequence; at 17:22:43.7 AirPlay receiver logged `Tearing down stream type 96`, alongside `-72331` errors from `APReceiverAudioSessionBufferedHoseSetRate`. Dropout cadence matched scan cadence.
+
+**Cause**: `scanStart()` in `src/core/MtkScan.cpp` runs a full-domain 48-channel firmware scan at 60/120 ms per channel (`UNI_SCAN_REQ` + `SCAN_FUNC_SPLIT_SCAN`), pulling the radio directly off `en1`'s AP channel without sending null-data frames to the AP or respecting slots; AirPlay's audio buffer drains and tears down. Official Apple cards go off-channel inside firmware null-data service windows so the AP buffers packets, avoiding dropouts.
+
+**Change** (`src/core/MtkScan.cpp` `scanService()`, added `scanDeferred` to `src/core/WTLWireless.hpp`):
+
+```cpp
+if (awdlNoScan && awdlOn && linkUp && !userScanPending && scanEverDone && nBss > 0) {
+    scanWanted = false; scanDeferred++; scanFinishedAt = ticks;
+    publishScan(); feScanDone(...); setNum("MtkW4ScanCache", scanDeferred); cmKick = true; return;
+}
+```
+
+Default `mtkawdlnoscan=1`; `mtkawdlnoscan=0` restores real scanning. Initial join scan on attach (before `scanEverDone`) and user/fallback scans still execute normally.
+
+**Artifacts**: core `89733e2f93b7e03a9b88b5e42be45b7ca1d52b12d8616228982810eb9dc8c4d2`, native/BT unchanged; `lint.sh`/`check-kext.sh` PASS, `dist` and `SHA256SUMS.txt` synced.
+
+**Install/Rollback**: `sudo bash wtl/awdl/install-awdl.sh install --awdl && sudo reboot`; `rollback`.
+
+**Acceptance**: Continuous 3-minute audio playback from iPhone without dropouts; `MtkW4ScanCache` increments; Wi-Fi menu network list may grow stale (intentional trade-off).
+
+## 17. 2026-12-05 18:05 Audio Dropouts: Investigation Paused, Separate Write-Up
+
+- Symptom: iPhone 12 mini (iOS 27.2) → this Mac AirPlay consistently drops within seconds; the same iPhone streams fine to other receivers; iPad (same OS, same Wi-Fi) → this Mac works fine.
+- Both patches tried had no effect: (1) disabling ch 6 visits in `awdlService` by default (core `0671178c…`); (2) replying from BSS cache in `scanService()` while associated instead of full-band scanning (core `89733e2f…`, `MtkW4ScanReq=0` confirmed).
+- Packet capture: PTP stable at 25 pkt/s throughout, no audio over UDP (uses TCP), 0 TCP retransmits / 0 RSTs on Mac side, receiver buffer full (810 ms) right before disconnect then flushed, `Stop due to HTTPConnectionClose` closed by iPhone side.
+- Ruled out: scanning, audio device/sample rate (including USB DAC), codecs (ALAC 44.1 / AAC 48k), Wi-Fi packet loss, receiver starvation.
+- User decision (2026-12-05 18:0x): **stop patching for now**. Full evidence, hypotheses, and reproduction tools are in `docs/AirPlay音频断流-排查记录.md`.
+- System remains on core `89733e2f…` (not rolled back); Mac→iPhone/iPad AirDrop works.
+
+## 18. 2026-12-05 18:2x Camera/Microphone/Sidecar Wrap-Up: BLE Advertising Stack + GPU Encoder
+
+- **Continuity Camera/Microphone**: Device enumeration works (`SPCameraDataType` shows iPhone 12 mini Camera, `SPAudioDataType` shows its Microphone); selecting iPhone Camera in QuickTime produces an all-black preview; selecting its Microphone shows flat levels and after ~5 s pops up "Audio Disconnected — 'iPhone 12 mini' Microphone is unavailable".
+- Logs: `CMContinuityCaptureRapportClient ... stream activation timeout`, `reset complete with error Error Domain=ContinuityCapture Code=-536870186`, retrying every 20 s (32 times in 15 minutes).
+- Root cause: `bluetoothd [Server.LE.Advertise] Stack is not ready, waiting for the stack to start` logged **505 times** in 30 minutes; `CBAdvertiserDaemon` loops `NearbyActionV2 advertise ... stop for restart`, while hardware never transmits; even a name-only CoreBluetooth advertisement is invisible over the air. → **MT7925's LE advertising stack is not started**, the same root cause behind invisible reverse AirDrop/Handoff (see BLE notes prior to §17).
+- Options: A. Plug in a USB Bluetooth adapter (Broadcom, tens of RMB, zero driver changes, most reliable); B. Continue patching MT7925 Bluetooth (boot-arg `-bluetoothmediatek`, BT kext ID/firmware timing) with uncertain success rate.
+- **Apple Watch Unlock**: Unsupported by hardware. Requires T2/Apple Silicon (Apple Support HT102392); this machine has no Secure Enclave; `com.apple.AutoUnlock.System.AuthenticationHintsProvider is not active`. The toggle can be checked in Settings, yet it will never unlock — **permanently dropped**.
+- **Sidecar**: Both wireless and USB-C wired hang on Connecting; once connected, the main display switches to 60 Hz with abnormal resolution. Evidence:
+  - Direct link actually establishes: `en6` p2p interface UP (ether `76:29:80:3a:90:e2`, `fe80::7429:80ff:fe3a:90e2`), `rapportd` holds TCP over `en6` for 55 s with 25/12 packets sent/received and **0 retransmits**;
+  - Not a single video frame leaves: `VTEncoderXPCService (VCPRealtimeEncoder) H.264: video encoder failed to encode frame, err = -8969`, **442 times** in 2 seconds;
+  - iPad times out waiting for video and disconnects: `Abort reads ... kConnectionErr (Read EOF)` → `RPErrorDomain Code=-71143 "TCP cnx error"`.
+- Conclusion: Sidecar is unrelated to Bluetooth/AWDL and is blocked by the **GPU (RTX 5070 + NVAccel) real-time H.264 encoding path**; standard screen recording encodes fine (`screencapture -v -V 2` produces 611 KB with zero VT errors), only Sidecar's VCP real-time encoder fails 100%. `[Hypothesis]` Root cause lies in NVAccel/NVKMS VideoToolbox encoding support, which requires GPU driver work — deferred for now.
+
+### Current Capability Boundary (2026-12-05 18:30)
+
+- ✅ Mac→iPhone / Mac→iPad AirDrop (AWDL, 1275 B verified working)
+- ❌ iPhone/iPad→Mac reverse discovery (MT7925 BLE advertising stack not started)
+- ❌ Handoff, Continuity Camera/Microphone (same root cause)
+- ❌ Sidecar (GPU real-time encoding failure)
+- ❌ Apple Watch Unlock (no T2/SE, unsupported by hardware)
+- ⚠️ iPhone→Mac AirPlay audio dropouts (paused; see `docs/AirPlay音频断流-排查记录.md`)
+
+---
+
+*This document captures the working-copy state on 2026-12-05; `wtl/awdl/WTLWireless` had no git commits yet and all edits resided in the working tree.*
+
+## 19. 2026-12-06 09:00 RX Data Path: Keep RX Filter Open While Parked
+
+- Symptom: After installing `BtLeDlFix`, iPad discovers Mac, but photo transfer stalls at 40%; `MtkAwdlData rx` ≈ 0.5 frames/s (+5 frames / +6 KiB in 10 s), peer unicast frames are not getting in.
+- Cause: While parked on 149, `awdlSetRxFilter` stayed at `bits=(1<<18)`, filtering out unicast frames addressed to the AWDL BSSID (non-AP BSSID); promiscuous mode was only enabled during ROC windows (`MtkNet.cpp:3163`) and closed again when the window ended.
+- Change: `awdlSetRxFilter(bool promisc, bool sniff = true)`; on the parked early-return path call `awdlSetRxFilter(true, false)` as needed (filter open without permanent sniffer); on ROC completion, only close it when leaving parked state.
+- Artifacts: core `24a55e6ab7c856a97973962b68d36b7f90efa73118ce3421eade244e6534d874` (native `59f0e28f…`, BT `670632a2…` unchanged); lint/`check-kext` PASS; `dist` synced.
+- Acceptance: iPad→Mac photo completes; `MtkAwdlData rx` rises rapidly; `MtkAwdlDataTxs` shows `w2`/`w3` unicast. Rollback: `sudo bash wtl/awdl/install-awdl.sh rollback`.
+
+## 20. 2026-12-06 09:05 Pause Channel 6 Rendezvous During Transfers
+
+- Live test: After installing the 09:00 build, iPad→Mac photos transferred data, yet `rx` was only +3 frames/15 s; `MtkAwdlRoc` ≈ 2/s, showing the radio was still jumping to ch 6 every 4 dwells (~80 ms each) mid-transfer.
+- Change: Updated `wantCh`'s ch 6 condition to `awdlCh6Visits && !unicastActive && !dataActive && ((awdlDwellPhase & 3) == 3)` — only rendezvous when the link is idle (>4 s with no unicast/data), staying on 149 during active transfers.
+- Artifacts: core `bb1a081f5269629bf1721272983c5096d511a90385500687cd9e2b570e98921e`; lint/`check-kext` PASS; `dist` synced.
+- If still slow: A/B disable ch 6 rendezvous (`toggle-scan.sh ch6-off`) to isolate the bottleneck; if peers become undiscoverable when disabled, switch to automatic "visit ch 6 during discovery, stay parked during transfer".
+
+## 21. 2026-12-06 09:08 Reverse Transfer Verified Working
+
+- After installing the 09:05 build (core `bb1a081f5269629bf1721272983c5096d511a90385500687cd9e2b570e98921e`), iPad→Mac received two consecutive photos: `IMG_7825 4.PNG` (510,844 B) and `IMG_7826 2.PNG` (579,468 B), both valid PNGs, plus `IMG_7817.jpg`.
+- RX throughput ~66 frames/s, 74 KB/s; log showed `Decompression finished, sending UPLOAD response`; transfer ran over `awdl0`.
+- Conclusion: Reverse (iOS→Mac) AirDrop is now working; both fixes were essential — `awdlSetRxFilter(true,false)` admitting unicast while parked, and `wantCh` suppressing ch 6 visits during `unicastActive`/`dataActive`.
+- Remaining: Large Mac→iPad files (1.48 GB previously hit `NWError-54`) not retested; 74 KB/s is still far below expected speed — investigate BA window/aggregation next.
+
+## 22. 2026-12-06 10:00–11:00 Reverse Transfer Speed Wrap-Up
+
+### 22.1 Symptoms
+- Device→Mac: Progress bar starts with an initial burst (`rel` 250–300 frames/s, ~300–450 KB/s), drops within tens of seconds to 10–30 frames/s (20–40 KB/s), and crawls thereafter; large files/videos stall.
+- Mac→iPad: Steady 8.7 MB/s (86,896 KiB / 60,366 frames in 10 s), unaffected.
+
+### 22.2 Ruled Out (With Data)
+| Hypothesis | Action | Result |
+|---|---|---|
+| BA not negotiated | `MtkBaDbg`: `req 24 ok 24 st 0 fl 15 rel 41787 dup 5` | Negotiated and reordering active; ruled out |
+| TX rate locked to 6M by us | `awdlDevInfo` BSS rate table 6→54M (core `143a62eb`) | No change |
+| Our advertised availability window too small | Hot PSF `pres=8` + 16×149 sequence (core `c4145bae` / native `22730666`) | No change |
+| Ch 6 hopping | `toggle-scan.sh ch6-off`, `roc 6` zeroed | No change |
+| Boot scan | `mtkawdlnoscan=0`, `MtkW4ScanReq=0` | Ruled out |
+| PSF missing "capability TLV" | Captured and decoded full peer PSF (`MtkAwdlPsfHex`): `0x10` is ASCII `$17ddd72d-9117-4cb1-b06-42aca458f…` (service UUID), not a capability table | Disproven |
+
+### 22.3 Peer PSF Structure (For Future Reference)
+`04:73 05:21 12:41 18:40 0c:47 07:9 11:14 10:40 0c:21 …`; our PSF = native `04/05/12` + core template `06/18/0c/07/11/15`, structurally analogous.
+
+### 22.4 Remaining Hypotheses
+1. iOS rate control reacting to receiver ACK/BA timing + buffer feedback: starts fast using cached rate, then throttles sharply due to feedback (`dup 16–19 / to 18–30` indicates retransmissions).
+2. Network stack differences between macOS `25G342` and upstream-verified `25G332` (BSS/capability templates are generated by the stack, which the same kext cannot paper over).
+3. Peer underestimates our RX capability (though local PSF has no capability TLV; `0x10` was disproven).
+
+### 22.5 Current Conclusion & Next Starting Point
+- **Usable boundary**: Bidirectional photos (1–3 MB) complete; Mac→device runs at 8.7 MB/s; device→Mac sustains ~20–40 KB/s, making videos/large files unusable.
+- Fastest next verification step: ask the upstream author for raw `MtkAwdlSync`/`MtkAwdlTpl`/`MtkAwdlBaDbg` output on `25G332` and diff field-by-field against our `25G342`; if templates match, pivot to firmware-level ACK/BA timing (which lacks ready hooks and requires a dedicated investigation).
+
+### 22.6 Current Installed Build
+- core `2afd95087cd10d0b496cf582a044ad30acee9ef1e7ab9f25fbd9b38ce8b73fd5`, native `22730666…`, BT `670632a2…`
+- boot-args: `mtkllw=0 mtkawdlnoscan=0 mtkawdl=1` (ch6 off)
+- Install `wtl/awdl/install-awdl.sh install --awdl`, rollback `... rollback`
+
+---
+
+## 23. 2026-12-06 11:35 Status & "Upstream Differences" Split into Separate Document
+
+- Added `docs/2026-12-06-连续互通现状与上游差异.md`: feature matrix, 9-file working-tree diff breakdown, full-machine/SMBIOS/OS/channel comparison table, Watch Unlock `lock mode` gating evidence, and the "stock driver A/B" experiment plan.
+- Conclusion: we were running a modified fork rather than stock upstream; Watch Unlock was gated by `loginwindow`'s lock-mode check; reverse throughput bottleneck remained open, prioritizing a stock A/B run to separate environment from code.
+
+## 24. 2026-12-08 Camera Working: AVConference Capability-Bit Gate + `usable`/`magic` Patch
+
+**Root Cause (Confirmed via Read-Only Probe)**
+
+`VCHardwareSettingsMac` on this machine (AMD + RTX 5070) reported:
+
+```
+isRemoteCameraSenderSupported = 0
+canDoHEVC                    = 0
+canDoHiDefEncoding           = 0
+isGVAEncoderAvailable        = 0
+supports1080pEncoding        = 0
+```
+
+Whereas `isExternalCameraSupported = 1` and `supportsAVFCapture = 1`. On a real `MacBookPro16,2`, all five bits above are 1.
+Failure chain: `VCVideoRuleCollectionsRemoteCameraMac +sharedInstance = nil` → `AVCMediaStreamNegotiatorSettings` `mode=3` init fails → `32033` → after 10 s `-536870186` (`kIOReturnTimeout`), iPhone lights up its green dot but delivers no frames.
+
+**Patch (`~/Library/DSH/combo.dylib`, DYLD-injected into `ContinuityCaptureAgent`)**
+
+1. Swizzle the 5 getters on `VCHardwareSettingsMac` → `YES` (allowing the stock rule collection to construct itself, eliminating `32033`);
+2. Swizzle `CMContinuityCaptureTransportRapportDevice -usable` → `YES`;
+3. Swizzle `CMContinuityCaptureMagicStateMonitor -magic` → `YES`.
+
+**Result**: Selecting iPhone Camera in Photo Booth displays live video; `VTDecoderXPCService` shows active decoding. Wired uses `en4` (USB Direct); wireless uses AWDL/LLW.
+
+**Persistence**: `~/Library/DSH/install-camera-caps.sh install|uninstall|status`, LaunchAgent `com.dsh.camera-caps` runs `launchctl setenv DYLD_INSERT_LIBRARIES` at login. This injection is visible to all newly launched GUI processes; revert via `uninstall` if anomalies occur.
+
+**TODO**: Verify whether the `usable`/`magic` swizzles are necessary (reduce to minimal set); re-verify wireless Camera; fold this root cause into the upstream reply (`docs/reply-to-upstream-2026-12-07c.md`).
+
+### 24.1 Minimal Set & `avconferenced` (2026-12-08 08:47 Wrap-Up)
+
+- The true minimal set is just the 5 capability bits; `usable`/`magic` are unnecessary, and the rule table does not need to be forged. The earlier "caps-only failure" happened because the constructor delayed installation by 1.2 s and missed negotiation — switching to synchronous execution in the constructor succeeded immediately.
+- Client side: QuickTime negotiates inside `ContinuityCaptureAgent`, whereas **FaceTime captures inside `avconferenced`** (`VCVideoCaptureServer`). If `avconferenced` launches before `launchctl setenv`, it misses the shim, showing "no video in call, no green dot on phone, StartStream cleaned up after 10 s". Running `killall avconferenced` lets `launchd` respawn it with the environment variable.
+- Guard `~/Library/DSH/camera-caps-guard.sh` (LaunchAgent `com.dsh.camera-caps`, `RunAtLoad` + 20 s interval) now monitors and self-heals both `ContinuityCaptureAgent` and `avconferenced`; dylib is `~/Library/DSH/caps.dylib` (source `caps.m`).
+- Verified: QuickTime live preview + 2 s real video recording; FaceTime calls work normally.
+
+## 25. 2026-12-10 Evening: AWDL Idle Churn When AP ≠ 149 (1-Second Stutters in UC/Sidecar)
+
+- Symptom: Both Universal Control and wireless Sidecar stuttered "once every second"; encoder `VCPEnc` ran at 28–34 fps with 0 drops, ruling out encoding.
+- On-scene state: AP on 161/80 MHz, `MtkAwdlChanSeq = 161 161 149 149 ...`; `MtkAwdlRoc` +127/5 s (25 ROCs/s), every grant on 149 (`00 95`), `MtkAwdlBa buf 918 to 663`.
+- Mechanism: `awdlService()` in `src/core/MtkNet.cpp` set `wantCh` to social channel 149 on every dwell (upstream `offHome149` branch, dwell cap 74 ms + 16 ms); when the AP isn't on 149, roughly half of airtime is spent off-channel, batching small UC packets into "1-second bursts" and making video stutters even worse.
+- The author's AP is on 149, so his machine always hits `rtgOnInfra` and never sees this bug — explaining most of the "same kext, smooth for him, choppy for me" discrepancy.
+- Fix (after `MtkNet.cpp:3624`): `!awdlTuneCh && linkUp && tgtCh>14 && tgtCh!=149 && !rtgOnInfra && (social==149||6) && dwellPhase%32!=0` → `wantCh=tgtCh`, keeping 31 of 32 dwells on the home channel and returning to the social channel only once every 32 dwells for discovery.
+- Result (live test): ROC dropped from 25 → 10/s; Universal Control became smooth; Sidecar still stuttered (video needs more airtime; remaining ROCs came from `awdlFollowPeerCh:3630` chasing iPad's ch 149 slots).
+- Rejected: Pinning `wantCh` strictly to 149 during Sidecar (smoother, but stalls Mac's Wi-Fi internet during Sidecar; vetoed by user).
+- Build: core sha256 `4a9e054c7961962be23eb275…`, native `aa0a2a1e…`, bt `670632a2…`; backup `wtl/awdl/WTLWireless/out/WTLWireless.kext.bak-rocfix`.
+- Addendum (2026-12-10 22:35): AirDrop cannot discover/transfer while Sidecar is connected — this is **expected** due to single-radio time-division with video saturating airtime; disconnecting Sidecar immediately restores AirDrop (verified), proving this patch did not break discovery. Real Macs support hardware multi-channel coexistence (at reduced speed); our driver stack cannot — a capability boundary, not a misconfiguration.
+
+## 26. Wireless Sidecar 1-Second Freezes: Native 420 Capture (2026-12-12)
+
+**Symptom**: During wireless Sidecar video playback or window dragging, the display froze for ~1 second every few seconds; `CGDS_RATE` FrameComplete intervals hit `gap_max ≈ 1000ms` and `VCPEnc repeat_fps 29–31` (encoder repeating stale frames), while driver counters were completely clean (`MtkLlwTxs err 0`, `tdrop 0`, `tstall 0`).
+
+**Root Cause**: `SidecarFix-Xe` defaulted to `cpu420`: inside the `CGDisplayStream` callback, it took a read `IOSurfaceLock` on WindowServer's BGRA surface and converted it to `420v` on the CPU. At 2732×2048, `lock_avg ≈ 14ms` (vs. 0.01 ms on the author's machine), blowing past the 16.6 ms frame budget and causing capture thread backlogs that manifested as 1-second stalls.
+
+**Fix**: `SIDECARFIX_MODE=native420` — instructs `CGDisplayStream` to output `420f` directly (WindowServer-side conversion), skipping CPU copying and the source surface lock.
+
+**Verification** (20 s video playback on iPad display):
+- `lock_avg 14ms → 0.00ms`;
+- `st0` (`FrameComplete`) 254–291 frames/5 s ≈ **50–58 fps**;
+- `gap_avg 17–20ms`, `gap_max 44–70ms` (previously ~1000 ms);
+- `avconferenced` CPU 440% → 313%.
+
+**Persistence**: Both `~/Library/DSH/camera-caps-guard.sh` and `wtl/awdl/install-sidecarfix-xe.sh` hardcode `SIDECARFIX_MODE native420`; env var is active.
+
+**Rollback**: `launchctl setenv SIDECARFIX_MODE 420` (and update guard/install scripts accordingly).
+
+## 27. Current Status Overview (2026-12-12 14:5x)
+
+### 27.1 Capability Matrix
+
+| Feature | Status | Notes |
+|---|---|---|
+| AirDrop Mac→iPhone/iPad | ✅ 30–45 MB/s | On upstream `awdl-full-test` baseline |
+| AirDrop Device→Mac | ✅ | Reverse discovery working after `BtLeDlFix` 1.4.0 + `BtRpaFix` 0.2.0 |
+| Universal Control | ✅ | Uses 31/32 ROC patch when AP≠149 (§25); residual ~10 ROC/s from peer-follow |
+| Sidecar Wired | ✅ | Stable, including effects / Desk View |
+| Sidecar Wireless | ✅ (Usable) | `native420` + x264 `threads=4`: 50–58 fps, `gap_max 44–70ms`; not locked 60 fps |
+| Continuity Camera | ✅ | `caps` shim (5 capability bits) + `usable`/`magic`; works in Photo Booth / QuickTime / FaceTime |
+| Camera Effects (Portrait / Center Stage) | ✅ | Re-verified 12-12 by user: consecutive wireless toggles work; see §27.3 note |
+| Desk View | ✅ | Re-verified 12-12 by user: works wirelessly; see §27.3 note |
+| Continuity Microphone | ✅ | |
+| Apple Watch Unlock | ✅ | Re-verified 12-12 stable: unlocks reliably with trust/pairing + `BtRpaFix` 0.2.0 + `BtLeDlFix` 1.4.0; occasional `Ranging Timeout` does not alter verdict |
+| AirPlay Audio (iPhone→Mac) | ✅ | ~12 min continuous playback without dropouts on upstream baseline |
+| AirDrop during Sidecar | ❌ (Expected) | Single-radio time-division; resumes immediately after disconnecting Sidecar |
+
+### 27.2 Current Installed Configuration
+
+- macOS 26.7.3 (`25G342`), x86_64, MT7925.
+- Driver: `KSLengYu/WTLWireless` `awdl-full-test` `9558b3b` + local changes:
+  - `awdlDataRxBaToMs=36` as default (author's suggestion after §24; `MtkAwdlBa to` ~8/s → ~1.5/s);
+  - 31/32 dwell home-channel hold when AP≠149 (§25);
+  - Experimental patches (`PSF-149`, `LLW accept-all`, `homeHold 3000`) all rolled back (see pre-§25 comparison logs).
+- Userspace shims:
+  - `~/Library/DSH/caps.dylib`: 5 capability bits on `VCHardwareSettingsMac` + `usable` + `magic` (§24);
+  - `/Library/GPUBundles/SidecarFixXe/libxevencvt.dylib`: x264 50–58 fps shim, `SIDECARFIX_MODE=native420`, `CRF15/30M`, `threads=4`;
+  - Injection: `launchctl setenv DYLD_INSERT_LIBRARIES "$HOME/Library/DSH/caps.dylib:/Library/GPUBundles/SidecarFixXe/libxevencvt.dylib"`, guarded every 20 s by LaunchAgent `com.dsh.camera-caps`.
+- Bluetooth: `BtLeDlFix` 1.4.0 + `BtRpaFix` 0.2.0 (ESP `config.plist` `Kernel→Add`, ordered after `Lilu`).
+
+### 27.3 Known Limitations
+
+1. Wireless Sidecar runs at 50–58 fps at 2732×2048 (slight judder on 60 Hz); `threads=8` regressed to 36–40 fps and was reverted.
+3. ~~Apple Watch Unlock unstable~~: Re-verified stable on 12-12 (no persistent failures over extended use); early `-6723` errors were traced to the BLE advertising stack and AWDL info exchange, both now resolved.
+4. Single-radio time-division: AirDrop unavailability during high-bandwidth Sidecar/Camera traffic is expected.
+
+**§27.3 Note (12-12 Update)**: Second-toggle freezes in wireless Camera Effects and black screens in wireless Desk View were reproduced on 12-08 using the combined `caps+usable+magic` shim; starting 12-09 we switched to **caps-only** (patching only the 5 `VCHardwareSettingsMac` capability bits without forging `usable`/`magic`), and user re-testing on 12-12 confirmed **both now work** (consecutive effect toggles and live Desk View video). Attribution leans toward forged `usable`/`magic` interfering with re-negotiation / secondary stream setup, though not A/B isolated — marked as `[Hypothesis]`.
+
+### 27.4 Rollback & Troubleshooting Entry Points
+
+| Action | Command |
+|---|---|
+| Driver rollback | `sudo bash wtl/awdl/install-awdl.sh rollback` |
+| Xe shim rollback | `sudo bash wtl/awdl/install-sidecarfix-xe.sh rollback` |
+| Disable Camera shim | `launchctl unsetenv DYLD_INSERT_LIBRARIES` + unload `com.dsh.camera-caps` |
+| Revert Sidecar capture mode | `launchctl setenv SIDECARFIX_MODE 420` |
+| Bluetooth fix rollback | `sudo bash wtl/awdl/install-btledlfix.sh rollback` / `enable-btrpa.sh disable` |
+| Sample stutter stacks | `sudo bash wtl/awdl/sample-sidecar.sh` |
+| Status overview | `bash wtl/awdl/acceptance.sh` |
+
+---
+
+<a id="简体中文"></a>
+
 # 连续互通 AWDL 驱动改动记录
 
 > 记录时间：2026-12-05 16:20（Asia/Shanghai）

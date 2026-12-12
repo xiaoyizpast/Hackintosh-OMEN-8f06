@@ -1,50 +1,51 @@
-# Zfan — Fan, Frequency & Power Limit Control for HP HyperX OMEN PRO 16 (8F06)
+> **Bilingual (English + 简体中文) main document**: [`README.md`](README.md)
 
-[简体中文](README.md)
+[English](#english) · [简体中文](#简体中文)
 
-**Fan control + AMD CPPC frequency capping + pure-EC CPU power limits are now implemented in source (Zfan 2.4.0 / `ECFanPMIO` 0.2).**
+<a id="english"></a>
 
-> ⚠️ **Build required on macOS**: The prebuilt `zfan/kext/ECFanPMIO.kext` binary in this repo is still `0.1` (fan control & read-only telemetry only). Run **`bash zfan/build.sh`** on macOS to compile `ECFanPMIO.kext` 0.2 and `Zfan.app` 2.4.0, then run `sudo bash zfan/setup.sh` and reboot.
+# Zfan 3.1.1 — Fan, Frequency Cap, Power Limit, GPU Boost & Telemetry Control for HP OMEN 16 (8F06)
 
-| Item | Value |
+**Complete G-Helper-style SwiftUI control center + `ECFanPMIO.kext` (0.2) for HP OMEN 16 (`103c:8f06`, Ryzen 9 9955HX + RTX 5060 / 5070).**
+
+| Item | Specification |
 |---|---|
-| Model | HP HyperX OMEN PRO 16 (board `103c:8f06`) |
-| OS | macOS 12+ (verified on macOS 26.x) |
-| Fan control | EC manual mode `0x62=0x0E`, target `0x34/0x35` (100 RPM units, 5000 RPM hard cap) |
-| **CPU power limit** | **Pure EC `0x37` (`OSPL`) / `0x38` (`OSPT`)** (1 W units, clamped `15–85 W` or `0xFE` unlimited; no WMI/SMI) |
-| **CPU frequency cap** | **All-core `MSR_AMD_CPPC_REQ` (`0xC00102B3`)** (`min=37`, `max=37–226`, `epp=0–255`; SMU handles safe V/F) |
-| Telemetry | EC `0xB0–0xB3` / `0x57` / `0xB7`, RAPL (`0xC0010299/B`), APERF-MPERF (`0xE7/E8`) |
-| Author | xiaoyizpast · MIT |
+| Model | HP HyperX OMEN PRO 16 / HP OMEN 16-ap1xxx (board `103c:8f06`) |
+| OS | macOS 13+ (verified on macOS `26.7.3 / 25G342`) |
+| Fan Control | EC manual mode `0x62=0x0E`, targets `0x34/0x35` (100 RPM units, 5000 RPM hard cap), 4-point custom curve |
+| **CPU Power Limit** | **Pure EC `0x37` (`OSPL`) / `0x38` (`OSPT`)** (`15–85 W` or `0xFE` unlimited; zero WMI/SMI) |
+| **CPU Frequency Cap** | **All-core AMD `MSR_AMD_CPPC_REQ` (`0xC00102B3`)** (`MinPerf=37`, `MaxPerf=37–231`, `EPP=0–255`; safe SMU V/F) |
+| **GPU Telemetry (Rootless)** | Direct `NVRM` UserClient (`0x20801037` / `0x20802068`) reading real-time **RTX 50 Core (GPC MHz), Memory (MCLK MHz) & P-State (P0–P8)** |
+| **System Power** | Real-time CPU RAPL (`0xC0010299/B`) + exact **Battery Total System Power (`V × |A|`)** via `AppleSmartBattery` |
+| **GPU Boost Auto-Switch** | Built-in quick toggle & AC/Battery auto-switch for NullMoth `nvmtl-boost` (fixes 240Hz Stage Manager animation drops) |
+| Author & License | `@xiaoyizpast` · MIT License |
 
-## Features (2.4.0)
+## Highlights (3.0.0 → 3.1.1)
 
-- One-click power/frequency presets calibrated on Ryzen 9 9955HX (`Freq MHz ≈ MaxPerf × 28.65` across `45–155`, < 0.5% error):
-  - `eco`: `25 W` + CPPC `37:76:255` (~2.19 GHz)
-  - `office` (recommended): `35 W` + CPPC `37:115:192` (~3.30 GHz)
-  - `balanced`: `45 W` + CPPC `37:135:128` (~3.87 GHz)
-  - `full`: `55 W` + CPPC `37:226:0` (stock default)
-- Independent CPPC `MaxPerf` and EC `0x37/0x38` power limit selectors
-- Fan presets (Quiet 45% / Balanced 65% / Beast 100% / Auto) & 4-point manual temperature curve
-- Battery auto power save (`25 W` + CPPC `37:76:255`, debounced and auto-restored on AC)
-- Pre-login LaunchDaemon (`zfan-boot.sh`) restoring fan, CPPC, EPP, and EC power limit
-- `IOLock` EC mutex & double-read stability check filtering occasional `0x90` dirty bytes
-- Graceful fallback to `EPP`-only mode when running with the older `0.1` kext
+- **3.1.1 (2026-12-12)**: Reduced background idle CPU usage from ~21% down to **0.0%** by skipping slow kernel `IODelay` MSR (`kern.cpufreq` / `kern.cpupower`) and NVRM telemetry polls whenever the popover panel is closed.
+- **3.1.0 (2026-12-11)**:
+  - Added `NVRMTelemetry.swift` — rootless live **RTX 50 GPU Core/Memory clocks & P-State** directly from NullMoth `NVRM`.
+  - Upgraded to 2×2 high-density telemetry cards + 6 live sparklines (CPU Temp, GPU Temp, CPU Freq, GPU Core Freq, Total/CPU Power, Fan RPM) and exact battery total system power (`V × |A|`).
+- **3.0.1 (2026-12-11)**: Added NullMoth **`nvmtl-boost` quick toggle** & AC/Battery automatic switching (passwordless scoped helper `/usr/local/bin/zfan-gpuboost`).
+- **3.0.0 (2026-12-10)**: Complete G-Helper-style SwiftUI redesign with custom app icon, CPU-temp-only default menu bar display, continuous sliders for CPPC / EC Power Limit / EPP / Fan, pin-to-float window, Environment Self-Check drawer, file logging (`~/Library/Logs/Zfan/zfan.log`), and `.dmg` packaging.
 
-## Build & Setup (macOS)
+## Quick Install
+
+Download **`Zfan-3.1.1-macos.dmg`** from [Releases](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06/releases), or build & install from source:
 
 ```bash
-bash zfan/build.sh
+bash zfan/build.sh --dmg
 sudo bash zfan/setup.sh
 ```
 
-Reboot once, then verify:
+Reboot once and verify:
 
 ```bash
 sysctl kern.cppc kern.ecpl kern.ecfan
 fan profile office
 ```
 
-## CLI
+## CLI Quick Reference
 
 ```bash
 fan status / 70 / max / auto
@@ -56,11 +57,6 @@ amd-epp status / value 255 / cpb off
 
 ## Safety
 
-- The kext never touches the EC or writes MSRs at boot; writes only happen on explicit `sysctl` / app requests
-- Never modifies voltage or P-State tables (`0xC0010064`); CPPC verifies `AuthenticAMD` + `CPUID 0x80000008 EBX[27]` and clamps values to `CPPC_CAP1`
-- To recover from unexpected EC state, run `fan auto`, `fan power default`, or fully power-cycle the laptop
-- Hardware behavior was validated on Windows via PawnIO (with `HPOmenCap` stopped); verify macOS kext loading via `sysctl kern.cppc kern.ecpl` and `kern.cpupower` (see [PITFALLS-2.md](../PITFALLS-2.md))
-
-## License
-
-MIT · xiaoyizpast
+- `ECFanPMIO.kext` never touches EC or MSRs at boot; writes occur only on explicit `sysctl` / app requests.
+- Never modifies voltage or P-State tables (`0xC0010064`); validates `AuthenticAMD` + `CPUID 0x80000008 EBX[27]` and clamps values to `CPPC_CAP1`.
+- To reset any state: run `fan auto`, `fan power default`, or power-cycle the laptop.

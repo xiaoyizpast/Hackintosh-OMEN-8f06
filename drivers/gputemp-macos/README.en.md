@@ -1,3 +1,5 @@
+> **Bilingual (English + 简体中文) main document**: [`README.md`](README.md)
+
 # GPUTemp — NVIDIA Blackwell laptop GPU temperature on macOS
 
 **English | [简体中文](README.md)**

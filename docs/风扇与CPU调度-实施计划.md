@@ -1,3 +1,323 @@
+[English](#english) · [简体中文](#简体中文)
+
+<a id="english"></a>
+
+# Fan Control & CPU Scheduling · External Solutions Research & Implementation Plan
+
+- Date: 2026-12-09
+- Basis: `docs/风扇与CPU调度-技术要求.md` (hereafter "original requirements"), local `acpi/DSDT.dsl`, `STATE.md`, and 6 external projects
+- Evidence tags: `[Verified]` backed by local measurement / source / ACPI · `[Community]` measured by others, not yet locally re-verified · `[Hypothesis]` reasoned, untested · `[Speculation]` intuition
+
+---
+
+## 0. Executive Summary
+
+1. **The premise that "fan registers are unknown" is outdated.** A complete solution **Zfan** (`xiaoyizpast/Hackintosh-OMEN-8f06`, MIT) exists for the exact same motherboard (`103c:8f06`), providing fan control, EC power limits, and CPPC frequency capping; its register names match our local DSDT one-to-one. `[Community]+[Verified-DSDT]`
+2. **Retire the `0x2C/0x2D` write entry points from the original requirements**: OmenMon measured on 8E5F that `0x2C/0x2D` return meaningless values like `0xFF/0x64` in auto mode; the reliable path is **setpoint `0x34/0x35`** (DSDT fields `SRP1/SRP2`, the exact fields written by WMI `GM2E`). `[Community]+[Verified-DSDT]`
+3. **CPU power limits do not need WMI**: DSDT `GM29` (WMI `0x29`) simply writes `OSPT/OSPL` (EC `0x37/0x38`), and Zfan bypasses WMI to write the EC directly, achieving `25.0 ± 0.1 W` at a 25 W cap. Meanwhile, Zfan's `kern.wmipl` explicitly comments that **WMI deadlocks on macOS**. → Drop the WMI track. `[Community]`
+4. **Only one genuine unknown remains**: EC address space. DSDT places `FS1H/FS1L` at `0x530/0x531` (beyond ACPI EC's 0–255), whereas Zfan reads RPM from `0xB0–0xB3`. A read-only probe must determine which mapping is real (see §2.3, P1).
+5. **The critical failure mode is now clear**: the most dangerous manual-mode failure is **0 RPM / fan stall** (Linux 8C77 incident: writing 0 in auto mode stops the fan), not "slightly wrong RPM". Therefore, every write path must have a **kernel watchdog + userspace heartbeat** that falls back to `auto` on timeout.
+6. **Total plan: 3–4 reboots, ~5 working days**; read-only first (P1–P2), writes next (P3–P4), curves and calibration last (P5–P6). C3 "scheduling" covers userspace QoS only — **no CPU core pinning** (macOS has no public API).
+
+---
+
+## 1. Survey of External Projects
+
+| Project | Platform / Form | Relation to 8F06 | Directly Reusable | Verdict |
+|---|---|---|---|---|
+| **Zfan** (`xiaoyizpast/Hackintosh-OMEN-8f06`) 2.4.0 | macOS, kext + Swift App + CLI + boot daemon | **Exact board 8F06, exact CPU 9955HX**, author reports verified on macOS 26.x | Register map, `kern.*` sysctl ABI, `fan` CLI, curves/presets, boot daemon | **Primary reference**; however raw I/O bypasses `AppleACPIEC`, omits `0x63` countdown handling, and lacks a kernel watchdog |
+| **OmenMon-Reborn** issue #263 (8E5F) | Windows / C#, PawnIO | Same-generation Victus/Omen, closely related EC layout | `0x62=0x06` manual, `0x63` manual countdown 95–119 s, `0x2C/0x2D` unreliable, `0x95` performance mode | **Key corroboration**: countdown must be handled |
+| **Linux `hp-wmi` patches** (2026-05, 8A13) | Linux kernel | Same family, via WMI `GM2E` | Fan PWM mapping (pwm 60 → 1600 RPM, 200 → 5700 RPM); "writing 0 in auto stalls fan" incident | Failure-mode reference only; **do not copy WMI** |
+| **SMCAMDProcessor** 3.34.0 (installed) | macOS kext | Generic | Already provides temps / voltage / P-State; **no laptop EC fan support** | Keep; watch for MSR contention with CPPC |
+| **RyzenAdj** 0.19 (PR #359 Fire Range) | Userspace + SMU driver | Supports Dragon / Fire Range | Power-limit cross-check, SMU metrics | Secondary cross-check, not primary path (requires extra SMU driver) |
+| **nbfc-linux** | Linux config library | No 8F06 config | Config schema (registers / curves / R/W steps) useful as reference | No ready-to-use config |
+| imacos.top 8F06 article (2026-11-10) | Tutorial | Same board | Links to the Zfan Release package above | Repost only; no new information |
+
+---
+
+## 2. Local DSDT Cross-Verification
+
+### 2.1 `FAN0` Is a Stub (Original Finding Confirmed) `[Verified]`
+
+- `_SB.FAN0` (`PNP0C0B`, line 20815): `_FSL` only writes `FSLV` (20844–20848) without touching the EC; `_FST` returns `{0, FSLV, F1CS}`, reading speed from EC `FS1H/FS1L` (20853–20854).
+- `_DSM` only lists 4 threshold tiers (1500/1700/1900/2400 RPM) with no actual control path.
+- Thus macOS **must build its own stack**: SMC keys (for iStat / third-party tools) + control channel (for our own daemon).
+
+### 2.2 EC Field Names & Offsets (DSDT Source) `[Verified]`
+
+| Name | Offset | Meaning | Comparison with Zfan |
+|---|---|---|---|
+| `SRP1/SRP2` | `0x34/0x35` | Fan 1/2 setpoint | Zfan writes `0x34/0x35` ✅ |
+| `OSPL/OSPT/OFPT` | `0x37/0x38/0x39` | Long / short / fast power limits (W) | Zfan writes `0x37/0x38` ✅ |
+| `OMCC` | `0x62` bit0 | Manual-mode related bit (verify in F0) | Zfan writes `0x62=0x0E` ⚠️ (bit0 not set) |
+| `FS1H/FS1L` | `0x530/0x531` | Fan 1 RPM | Zfan reads `0xB0–0xB3` ❌ address mismatch |
+| `FMR1/FMR2` | `0x527/0x52F` | Fan mode | Unused |
+| `NSPL/NSPT/NFPT` | `0x29–0x2B` | Secondary power limits | Unused |
+| `BTPL/BTPH` | `0x30/0x31` | Battery power | Old Zfan comment mislabeled as PL1 |
+| `SHPM` | `0x61` | Performance mode | Zfan uses `0x95` (`HPCM`) |
+
+WMI methods (`_SB.WMID`):
+
+- `GM29` (WMI cmd `0x29`): sets `OSPT=Arg0`, `OSPL=Arg1`, then invokes `WSMI(0x00020008,0x29,...)` — matches Zfan's `kern.wmipl` buffer verbatim.
+- `GM2E` (WMI cmd `0x2E`): sets `SRP1=Arg0`, `SRP2=Arg1`, likewise preceded by `WSMI`.
+- → **Power-limit and fan-setpoint semantics are confirmed by HP's own AML**, but both WMI paths enter SMI and cannot be used on macOS.
+
+### 2.3 The Real Unknown: EC Out-of-Range Addressing `[Hypothesis]`
+
+`OperationRegion (ERAM, EmbeddedControl, 0, 0xFF)` declares only 256 bytes, yet offsets in its Field continue up to `0x8CC` (`FS1` at `0x530`, `FMR` at `0x527`). Two interpretations:
+
+- **A**: The EC uses banked/extended addressing and `AppleACPIEC` rejects or truncates accesses `>0xFF` → `FS1` is dead, and community 2.4.0's `0xB0` readout is the real path;
+- **B**: `0x530 ≡ 0x30` (truncated) → RPM actually lives at `0x30/0x31`, and `0xB0` is another engine/mirror.
+
+Only measurement can distinguish them: P1 reads `0x30/0x31`, `0xB0/0xB1`, `0xB2/0xB3` under all-core load to see which pair tracks RPM (LE16 in 0–5500). **That is the sole goal of P1.**
+
+> **2026-12-09 P1 Measured**: `0xB0–0xB3` are the true RPM registers (`kern.ecfan` read 2487/2725); no further probing of `0x530` is needed.
+
+---
+
+## 3. Three Technical Tracks
+
+### Track A (Recommended): ACPI Methods + Kext, Sharing `AppleACPIEC`'s Lock
+
+```
+Userspace fan/curve ──sysctl──► FanCtl.kext ──evaluateObject──► SSDT-ECRW (dynamic OperationRegion)
+                                                                      │
+                                                            AppleACPIEC (serialized, locked)
+                                                                      ▼
+                                                                     EC
+```
+
+- Reuses the locally verified `SSDT-ECRB` (`tools/ecprobe/SSDT-ECRB.dsl`) pattern: `OperationRegion(ECRW, EmbeddedControl, Arg0, One)`, adding `ECWB(offset, value)` for writes.
+- Advantage: EC transactions are serialized by `AppleACPIEC`, avoiding collisions with battery/temperature polling; failures return ACPI errors rather than corrupting the EC state machine.
+- Cost: no known public precedent for writing EC fields via ACPI on macOS, so 1 reboot is needed to verify; if `>0xFF` or writes are rejected, fall back to Track B.
+- Reuse: keep Zfan's `kern.ecfan/ecfan_set/ecpl/ecpl_set/cppc` **sysctl names and semantics** so `fan` CLI and `Zfan.app` require minimal changes.
+
+### Track B (Fallback / Reference): Zfan's Raw I/O Ports
+
+- `inb/outb 0x62/0x66`, proven working on the same board by the author; fastest path to results.
+- Drawback: `AppleACPIEC 6.1` is actively polling battery/temps (loaded locally), so raw transactions can interleave between `0x66` command/data bytes → misaligned EC bytes; the author's `IOLock` only serializes its own callers, not Apple's driver.
+- Use only if Track A fails, and mandate: pre/post double-read, revert to `auto` on error, and kernel watchdog.
+
+### Track C (Rejected): WMI `WMAA/GM29/GM2E`
+
+- Zfan explicitly comments `"disabled, deadlocks on macOS"`; all of these DSDT methods invoke `WSMI` (triggering SMI). Highest deadlock risk on macOS — **will not pursue**.
+
+---
+
+## 4. Target Architecture
+
+```
+┌ Userspace ──────────────────────────────────────────────┐
+│ fan CLI (Zfan-compatible syntax)  Menu bar App (opt.)   │
+│ Curve daemon: temp→PWM, AC/batt switch, 10 s heartbeat  │
+└───────────────┬─────────────────────────────────────────┘
+                │ sysctl kern.fanctl.* / kern.ecfan*
+┌ Kernel ───────▼─────────────────────────────────────────┐
+│ FanCtl.kext                                             │
+│  · Read-only telemetry: RPM/temp/power(RAPL)/freq(APERF)│
+│  · Writes: setpoint 0x34/0x35, 0x62 manual, 0x37/38,CPPC│
+│  · SMC keys: FNum/F0Ac/F0Mn/F0Mx/F0Tg/F0ID              │
+│  · Watchdog: 30 s no heartbeat → auto, clear manual bit │
+└───────────────┬─────────────────────────────────────────┘
+                │ AML (Track A)
+┌ Firmware ─────▼─────────────────────────────────────────┐
+│ EC: fans / power limits / mode   SMU: CPPC (0xC00102B3) │
+└─────────────────────────────────────────────────────────┘
+```
+
+SMC key publication reuses the proven `VirtualSMCAPI::addKey` pattern from local `GPUTemp.kext` rather than reinventing it.
+
+---
+
+## 5. Phased Implementation Plan
+
+> Every stage script follows `AGENTS.md`: **backup → write → readback verify → auto-rollback on failure**, with `status` / `rollback`, ≤ 40 lines output, one `sudo`, and one reboot.
+
+### P0 Audit & Build (0 Reboots, 0.5 Days)
+
+| Item | Details |
+|---|---|
+| Purpose | Confirm Zfan compiles and is auditable; pick Track A vs B |
+| Changes | Read-only: clone to `/tmp/zfan-src`; `bash zfan/build.sh` (Xcode installed, `Kernel.framework` inside `MacOSX26.5.sdk`, missing `libcc_kext.a` auto-skipped by script) |
+| Verification | `bash tools/wf/check-kext.sh /tmp/zfan-src/zfan/kext/ECFanPMIO.kext`; `nm -m` for `_kmod_info`; read `ECFanPMIO.cpp` end-to-end to confirm no hidden boot-time MSR/EC writes (confirmed `start()` only registers sysctls) |
+| Pass criteria | Kext compiles cleanly + `check-kext.sh` PASS; neither `/tmp` nor repo touches EFI |
+| Failure mode | `Kernel.framework not found` → switch to local `MacKernelSDK/` (same as `tools/gputemp/build.sh`) |
+| Rollback | Delete `/tmp/zfan-src` |
+| Deliverable | Decision record: Track A (default) or B |
+
+Also perform two zero-cost steps in parallel:
+
+1. `bash tools/wf/preflight.sh` to snapshot current state (confirmed: no `ECFanPMIO` in EFI, no related kext in `/Library/Extensions`, `kern.ecfan` absent).
+2. Back up ESP `config.plist` into `backups/` (P1's install script backs up automatically, but keep an extra copy).
+
+### P1 F0: Read-Only Probe (✅ Completed 2026-12-09; skipped ECProbe, measured directly with forked kext)
+
+| Item | Details |
+|---|---|
+| Purpose | Locate true RPM / temp / manual-bit registers; resolve §2.3 address ambiguity |
+| Changes | Use existing `tools/ecprobe/`: `sudo bash tools/ecprobe/install.sh install && sudo bash tools/ecprobe/install.sh enable`; reboot; **read-only**, keeping v0.3's 45 s delay, 8 B/callback, and stop-on-error |
+| Offsets to read | Suggested offsets (`SSDT-ECRB` dynamic region, ≤ 0xFF): `0x30 0x31 0xB0 0xB1 0xB2 0xB3 0x34 0x35 0x37 0x38 0x57 0x62 0x63 0x47 0xB7`, in 2–3 batches |
+| Load comparison | Idle 60 s → single-core `yes >/dev/null` 30 s → all-core 16× `yes` 30 s; read 3 times per tier |
+| Pass criteria | At least 2 bytes step with fan speed in RPM range (LE16 0–5500); `0x62` stable in auto with interpretable bit1/bit0; determine whether `0x63` is a countdown |
+| Failure mode | `ec-read-failed` + `ECProbeFailOffset` = offset rejected by ACPI (especially `>0xFF`); all `0xFF` = meaningless offset; Apple logo hang (v0.2 incident) → lazy start + `rollback` |
+| Rollback | `sudo bash tools/ecprobe/install.sh rollback` (clears boot-arg, kext, SSDT) |
+| Note | Probe writes zero bytes; stop immediately on first read failure without trying a second offset |
+
+**P1 Results (2026-12-09 17:42, Completed)**
+
+- Auto state: `fan1=2487 fan2=2725 cpu=79 gpu=59 ctrl=0x00 srp1/2=255 manual=0` — `0xB0–0xB3` are the true RPM registers; `0x530` needs no further probing.
+- `fan 55` → `ctrl=0x0e`, `manual=1`, `srp1/2=30`, `fan1≈2998/3003`: setpoint unit is 100 RPM, target 3000, no overshoot.
+- `fan auto` → `ctrl=0x00`, `srp1/2=255`, `manual=0`; RPM returned to 2495/2722.
+- Manual mode held steady for 180 s; EC `0x63` read `0x00` — **no countdown**, no renewal needed.
+- Lease: wrote `kern.fanhb=1` once then stopped; after ~30 s `manual=0`, reverted to auto cleanly (independent of `0x63`).
+- Untested: 0 RPM fallback (actually stopping fans isn't worth the risk), `0x37/0x38` writes (deferred to P3).
+
+### P2 Read-Only Layer: FanCtl Telemetry + SMC Fan Keys (1 Reboot, 1 Day)
+
+> **P2b Completed (2026-12-09, 0 reboots)**: Windows-style CPU policy `tools/fanctl/cpuctl.sh` + `cpuctl-install.sh` (LaunchDaemon); AC balanced 3.0 GHz / battery 2.18 GHz / ≥ 92 °C throttle to 2.75 GHz; measured 30–33 W on 8 threads. Local machine statically capped at 3.0 GHz (`37:105:192`).
+>
+> **P2a Completed (2026-12-09, 0 reboots)**: Userspace fan-curve daemon `tools/fanctl/fand.sh` + `fand-install.sh` (LaunchDaemon); curve 30/35/45/55/70/90%, 10 s heartbeat, 30 s lease, 30 s step-down hysteresis. SMC keys remain optional per the table below (only needed for iStat visibility).
+
+| Item | Details |
+|---|---|
+| Purpose | Expose fans to macOS (iStat / Macs Fan Control) while validating Track A's ACPI read path |
+| Changes | New `tools/fanctl/`: `FanCtl.kext` (matching `PNP0C09`) + `SSDT-ECRW` (**read methods only**; writes wait for P3); publish `FNum=2`, `F0Ac/F1Ac` (RPM), `F0Mn/F0Mx`, `F0Tg`, `F0ID` |
+| Verification | `ioreg -rc AppleSMC` shows new keys; iStat displays 2 fans; cross-check against P1 raw values |
+| Pass criteria | Stable keys tracking load; no panic; read-only `kern.ecfan` operational |
+| Failure mode | Key collision (occupied by VirtualSMC/SMCAMD) → rename or publish `F0Ac` only; kext load failure → inspect `kmutil showloaded` / `log show` |
+| Rollback | `sudo bash tools/fanctl/install.sh rollback` |
+| Reboots | 1 (kext starts inert; begins reading after reboot) |
+
+### P3 Write Layer: `SSDT-ECRW` + Write sysctls (1 Reboot, 1 Day)
+
+| Item | Details |
+|---|---|
+| Purpose | Enable controlled writes: `0x62` manual bit, `0x34/0x35` setpoints, `0x37/0x38` power limits |
+| Changes | Add `ECWB(Arg0, Arg1)` to SSDT (**fixed address whitelist enforced in kext**, AML provides single-byte write only); add `kern.ecfan_set` and `kern.ecpl_set` matching Zfan semantics; pre-write read + 15 ms post-write double-read verification |
+| Verification | `sysctl kern.ecfan` (read), `fan power status` (read current `0x37/0x38`) — **no state changes yet**; verify ACPI write method succeeds by writing back the existing value |
+| Pass criteria | Readback matches written original value; no panic; no EC errors in log |
+| Failure mode | `AE_NOT_FOUND` / unchanged readback → Track A fails, switch to Track B (all P4 moves to Zfan raw); EC hang → hold power button, boot recovery to remove kext |
+| Rollback | Same as P2 |
+| Cost | 1 reboot; worst case 1 hard power-off |
+
+### P4 Controlled Write Testing (0 Reboots, 0.5 Days)
+
+Fixed order, with a background watchdog at every step (shell polls every 2 s; `RPM == 0` or `TC0P > 95` or `sysctl` timeout → immediate `fan auto`):
+
+1. **Fan 40%**: `fan 40` → 30 s → read RPM/temp → `fan 60` → 30 s → `fan auto`.
+   Pass criteria: RPM ≈ 2000 / 3000 ± 10%, temp drops or holds; returns to auto curve within 30 s of `fan auto`.
+2. **Power limit**: `fan power 35` → measure RAPL for 30 s → `fan power default`.
+   Pass criteria: package power 35 ± 2 W; readback `ospl=35 ospt=35`; restores to 55 W.
+3. **CPPC frequency cap**: `fan cppc mhz=3300` → measure `kern.cpufreq` → `fan cppc reset`.
+   Pass criteria: frequency cap ≤ 3.3 GHz; full clocks after reset; no panic (kext never writes MSRs at boot, so panics can only occur on explicit commands).
+4. **Failure drill** (optional): during `fan 30`, `kill -9` daemon → kernel watchdog reverts to `auto` within 30 s.
+
+| Failure Mode | Handling |
+|---|---|
+| Fan 0 RPM | Immediate `fan auto`; if EC unresponsive → hold power button; power cycle typically resets EC state |
+| Manual mode expires after 2 min (`0x63` countdown) | Daemon renews every 30 s; missing renewal only reverts to auto, not dangerous |
+| Power limit ineffective | Check for firmware overrides like `HPOmenCap` (Zfan verified pure EC works once disabled); stop on readback mismatch |
+| CPPC ineffective / conflicts with `SMCAMDProcessor` | Unload `SMCAMDProcessor` to compare; if ineffective, drop CPPC and keep EC power limits only |
+
+### P5 Curve Daemon + Watchdog (0 Reboots, 1 Day)
+
+- `fanctl-daemon` (launchd `com.local.fanctl`, starts at boot before login): piecewise temp → PWM curve (default 45 °C / 40%, 64 °C / 54%, 75 °C / 85%, 92 °C / 100%, matching Zfan), 3 °C hysteresis.
+- **Kernel watchdog**: if kext receives no `kern.fanhb` heartbeat for 30 s → writes `0x62=0`, `0x34/0x35=0xFF` to restore auto; this is the key safety improvement over Zfan.
+- Secondary userspace guard: daemon checks `kern.ecfan` every 10 s; 3 consecutive failures → `fan auto` + notification.
+- AC / battery: `pmset -g batt` detects AC; battery → `25W + CPPC 76` (eco), AC reconnect → user profile.
+- Sleep is permanently out of scope, so **no** sleep hook is needed; on reboot a `zfan-boot.sh`-style daemon re-applies settings (EC RAM does not survive cold reset cleanly and must be re-dispatched).
+
+### P6 Power / Frequency Preset Calibration (0 Reboots, 0.5 Days)
+
+- Re-verify all four Zfan presets locally: `eco 25W/76/255`, `office 35W/115/192` (default), `balanced 45W/135/128`, `full 55W/226/0`.
+- Run each for 10 min: RAPL, `kern.cpufreq`, TC0P, RPM, Cinebench R23 single/multi-core.
+- Deliverable: local calibration table (`docs/风扇与CPU调度-标定数据.md`), replacing Zfan's author-machine numbers.
+
+### P7 Wrap-Up (0 Reboots, 0.5 Days)
+
+- Remove `/tmp/zfan-src`, ECProbe boot-arg, temporary kexts, and `*.bak-*` files on ESP.
+- Run `fan auto` + `fan power default` + `fan cppc reset` to restore stock behavior, then confirm reboot defaults to auto.
+- Update `README.md`, `STATE.md`, and `docs/风扇与CPU调度-技术要求.md` (mark `0x2C/0x2D` and WMI as disproved).
+- New repository (optional): `Game-5040/fanctl-macos`, MIT, attributing Zfan copyright.
+
+**Total cost: 3–4 reboots (1 each in P1/P2/P3, 1 verification in P7), worst case 1 hard power-off; ~5 working days.**
+
+---
+
+## 6. Risk Register
+
+| # | Risk | Trigger | Symptom | Mitigation |
+|---|---|---|---|---|
+| R1 | EC concurrency (`AppleACPIEC 6.1` loaded) `[Verified]` | Track B raw ports | Glitchy battery readings, EC lockup, fan stall | Default to Track A; use Track B only if A fails, with pre/post double-read |
+| R2 | Manual mode 0 RPM | Writing 0 or out-of-range setpoint | Fan stops, temperature spikes | 30 s kernel watchdog + 5 s userspace poll + setpoint floor (≥ 30% / 1600 RPM) |
+| R3 | `0x63` manual countdown | OmenMon measured 95–119 s | Reverts to auto after 2 min (safe, poor UX) | Verify in P1; renew every 30 s if present |
+| R4 | Inconsistent `OMCC` bit definitions | Zfan `0x0E` / OmenMon `0x06` / DSDT bit0 | Write ignored or readback mismatch | Proceed only when readback matches AND RPM follows; otherwise stop |
+| R5 | CPPC conflicts with `SMCAMDProcessor` | Both access MSRs | Bogus clock readout / writes ignored | Ship EC power limits first; test CPPC separately, drop if broken |
+| R6 | Third-party kext boot risk | Adding a new kext | Apple logo hang (v0.2 incident) | Inert startup (no EC touch without boot-arg), add one kext at a time, ESP backup, recovery USB |
+| R7 | Power limit overridden by firmware | `HPOmenCap` / SMI policy | RAPL does not drop | Require both readback AND RAPL confirmation; stop if ineffective |
+| R8 | SMC key collision | Key already registered | Garbled iStat readout | Check `ioreg -c AppleSMC` first; only publish missing keys |
+
+---
+
+## 7. Acceptance Criteria
+
+| Scenario | Metric | Target |
+|---|---|---|
+| Idle (GUI closed, 10 min) | Package power / TC0P / RPM | ≤ 15 W / ≤ 60 °C / ≤ 1800 RPM |
+| Manual 40% / 60% | RPM | 2000 / 3000 ± 10% |
+| 35 W cap | RAPL | 35 ± 2 W steady for 10 min |
+| 35 W performance | Cinebench R23 multi-core | ≥ 90% of default 55 W score |
+| Manual mode endurance | 30 min continuous | No revert to auto, no 0 RPM |
+| Watchdog | After killing daemon | Reverts to `auto` in ≤ 35 s |
+| Recovery | After `fan auto` | Tracks temp/load within 30 s; defaults to auto after reboot |
+
+---
+
+## 8. Out-of-Scope List
+
+- No voltage edits, no P-State table writes (`0xC0010064`) — SMU handles voltage under CPPC.
+- No WMI (`WMAA/GM29/GM2E`) — deadlocks on macOS.
+- No CPU core pinning: macOS exposes no public API; `THREAD_AFFINITY_POLICY` is advisory only, returns `KERN_INVALID_POLICY` (46) on Apple Silicon, and is largely ignored by XNU on x86.
+- No sleep hooks: sleep is permanently abandoned.
+- No GPU power / frequency control: not exposed by drivers.
+- Do not chase performance by raising the fan RPM ceiling: hard cap at 5000 RPM; anything higher only adds noise.
+
+## 9. What C3 "CPU Scheduling" Can Actually Do
+
+| Capable | Mechanism | Effect |
+|---|---|---|
+| Background throttling | `taskpolicy -b <pid>`, `nice`, launchd `ProcessType=Background` | Smoother foreground, slightly lower power |
+| QoS tiers | `pthread_set_qos_class_self_np` (in-app) | Scheduler priority hint, not a guarantee |
+| Frequency cap | CPPC `MaxPerf` (P3) | More direct than pinning; controls temp & power |
+| Power limit | EC `0x37/0x38` (P4) | Directly caps package wattage |
+| Core pinning | **Not possible** | Do not promise |
+
+`[Verified-Local Snapshot 2026-12-09 16:50]` Currently `WindowServer` is at 91% and DSH Helper (Renderer) at 85% — "88% idle CPU" is likely dominated by GUI compositing rather than background jobs. Before P6, run a control test closing the DSH window and enabling "Reduce Transparency" in System Settings to re-measure idle power/temp; otherwise GUI load will be blamed on the fans. `[Hypothesis]`
+
+---
+
+## 10. Three Decisions Needed
+
+1. **Track A or B?** Recommend A (1 extra reboot in exchange for EC lock safety); fall back to B if A fails with no extra loss.
+2. **Default preset**: `office` 35 W (recommended, ≈ 3.3 GHz) or `full` 55 W?
+3. **Menu bar App?** Reusing `Zfan.app` saves effort but ties into its state file/keys; pure CLI + launchd is lighter and an App can be added later.
+
+---
+
+## 11. References
+
+- Zfan (same board): <https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06> (`zfan/README.md`, `kext/ECFanPMIO.cpp`, `setup.sh`, `build.sh`, `boot/zfan-boot.sh`)
+- OmenMon-Reborn #263 (8E5F EC table): <https://github.com/seakyy/OmenMon-Reborn/issues/263>
+- Linux `hp-wmi` fan/WMI patches (8A13): <https://lore.kernel.org/platform-driver-x86/>
+- SMCAMDProcessor: <https://github.com/trulyspinach/SMCAMDProcessor>
+- RyzenAdj PR #359 (Fire Range): <https://github.com/FlyGoat/RyzenAdj/pull/359>
+- nbfc-linux: <https://github.com/nbfc-linux/nbfc-linux>
+- Local files: `acpi/DSDT.dsl` (FAN0 20815, EC fields 21397–21530, GM29/GM2E 13400–13600), `tools/ecprobe/`, `tools/gputemp/`
+
+---
+
+<a id="简体中文"></a>
+
 # 风扇与 CPU 调度 · 外部方案调研与实施计划
 
 - 日期：2026-12-09

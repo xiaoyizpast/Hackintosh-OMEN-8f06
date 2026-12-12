@@ -1,84 +1,67 @@
-# 免责声明 / Disclaimer
+[English](#english) · [简体中文](#简体中文)
+
+<a id="english"></a>
+
+# Disclaimer
+
+## 1. Sources of Content
+
+All configurations, SSDTs, scripts, and documentation in this repository come from **public open-source projects and community resources** combined with **on-device debugging and original work by the co-maintainers** (`@xiaoyizpast` & `@Game-5040`).
+
+- All third-party drivers remain the copyright and property of their respective authors (see [CREDITS.md](CREDITS.md) and [DRIVERS.md](DRIVERS.md)).
+- No guarantee is made regarding accuracy, completeness, or fitness for your hardware.
+- Configurations reflect tested results on HP OMEN 16 (Board `8F06`); different models or BIOS versions may behave completely differently.
+
+## 2. Hardware Risk Warning (Important)
+
+> **Warning based on community reports (not independently verified by the maintainers):**
+>
+> Some users have reported a **potential risk of physical GPU damage** on systems running the NullMoth NVIDIA driver, mostly involving RTX 30/40/50-series GPUs, suspected to relate to GPU Firmware (GSP) takeover. Treat this experimental open-source driver with caution. The maintainers accept no responsibility for any personal or hardware loss.
+
+Additional notes:
+- This repository does **not** contain or redistribute any NullMoth NVIDIA driver files.
+- Evaluate the risk yourself and check the official NullMoth repository and issues before installing.
+
+## 3. Limitation of Liability
+
+To the maximum extent permitted by applicable law:
+- Any **direct or indirect loss** arising from using this repository (including data loss, unbootable systems, hardware damage, voided warranties, or lost time) is **borne solely by the user**.
+- Everything is provided **"AS IS"** without warranty of any kind, express or implied.
+
+## 4. Respect & Acknowledgements
+
+**Deepest respect to the NullMoth team** for bringing Metal acceleration to RTX 30/40/50-series GPUs on macOS with no commercial reward, as well as Acidanthera, watchthelight-labs, KSLengYu, VoodooI2C, 1Revenger1, and the entire open-source Hackintosh community.
+
+---
+
+<a id="简体中文"></a>
+
+# 免责声明
 
 ## 一、内容来源
 
-本仓库的所有配置、SSDT、脚本与文档，均来自**互联网公开资料**（各驱动作者的项目主页、
-社区教程、论坛讨论）以及**我个人的收集、整理与实机调试**。
+本仓库的所有配置、SSDT、脚本与文档，均来自**互联网公开资料**（各驱动作者的项目主页、社区教程、论坛讨论）以及**共同维护者（`@xiaoyizpast` & `@Game-5040`）的原创开发、整理与实机调试**。
 
-- 我不是任何驱动的作者，也不代表任何项目
-- 所有驱动的版权与著作权归各自作者所有，链接见 [DRIVERS.md](DRIVERS.md)
-- 我**不保证**内容的准确性、完整性或适用于你的硬件
-- 仓库中的配置是我这台机器的实测结果，换机型/换 BIOS 版本可能完全不同
+- 所有第三方驱动的版权与著作权归各自作者所有，链接见 [CREDITS.md](CREDITS.md) 与 [DRIVERS.md](DRIVERS.md)
+- 维护者**不保证**内容的准确性、完整性或适用于你的硬件
+- 仓库中的配置基于 HP OMEN 16（主板 `8F06`）实测结果，换机型或换 BIOS 版本可能完全不同
 
 ## 二、硬件风险警告（重要）
 
-> **以下为警示内容，来自社区报告，本人未做独立验证：**
+> **以下为警示内容，来自社区报告，维护者未做独立验证：**
 >
-> 我们注意到，在运行 NullMoth 的 Nvdia 显卡驱动的设备上，有用户报告存在一定概率从硬件上
-> 物理损坏显卡，报告者集中在 30-50 系产品，初步推测是 GPU Firmware（GSP）接管相关问题，
-> 建议谨慎使用此开源驱动，此项报告来自 10 月，不确定是否修复，我不对任何个人损失负责。
+> 有社区用户报告，在运行 NullMoth NVIDIA 显卡驱动的设备上存在一定概率从硬件上物理损坏显卡，报告集中在 30–50 系产品，初步推测与 GPU Firmware（GSP）接管相关。请谨慎评估并关注上游仓库最新动态，维护者不对任何个人或硬件损失负责。
 
 补充说明：
-
-- 该报告**未经我本人复现或验证**，我无法确认其真实性、范围或当前状态
-- 本仓库**不包含** NullMoth 驱动的任何文件，也不会替你安装它
-- 如果你决定使用该驱动，请自行评估风险，并优先关注其官方仓库的最新状态与 issue
-- NullMoth 驱动是这套方案里**唯一能让 NVIDIA 显卡在 macOS 26 上工作**的方案，
-  但它属于逆向/实验性质，请务必谨慎
+- 本仓库**不包含** NullMoth 驱动的任何文件，也不会替你分发它
+- NullMoth 属于逆向/实验性质驱动，请务必自行评估风险
 
 ## 三、责任限制
 
 在适用法律允许的最大范围内：
-
-- 使用本仓库内容造成的任何**直接或间接损失**（包括但不限于：数据丢失、系统无法启动、
-  硬件损坏、保修失效、时间损失），**由使用者自行承担**
-- 我不提供任何形式的担保（明示或暗示），包括适销性与特定用途适用性
-- 如果你不同意以上条款，请不要使用本仓库的任何内容
+- 使用本仓库内容造成的任何**直接或间接损失**（包括但不限于：数据丢失、系统无法启动、硬件损坏、保修失效、时间损失），**由使用者自行承担**
+- 不提供任何明示或暗示的担保；若不同意以上条款，请勿使用本仓库内容
 
 ## 四、致谢与敬意
 
-**对 NullMoth 团队致以最崇高的敬意。**
-
-在苹果早已放弃 NVIDIA、官方驱动停留在多年前的情况下，是他们让 30/40/50 系显卡
-在 macOS 上重新拥有了 Metal 加速。这项工作没有任何商业回报，却要面对逆向工程、
-固件行为、社区质疑与硬件风险的全部压力。
-
-同样感谢 OpenCore、Lilu、VirtualSMC、WhateverGreen、VoodooI2C、WTLMtk 等所有
-开源项目的作者——没有他们，这台机器不可能跑起来。
-
----
-
-# English Summary
-
-## Source of content
-
-Everything here (config, SSDTs, scripts, docs) comes from **public internet sources**
-(project repositories, community guides, forums) plus **my own collection, cleanup and
-on-device debugging**. I am not the author of any driver; all rights belong to their
-respective authors (see [DRIVERS.md](DRIVERS.md)). No accuracy or fitness is guaranteed.
-
-## Hardware risk warning
-
-> **Warning based on a community report; not independently verified by the repository author:**
->
-> Users have reported a **certain probability of physical GPU damage** on devices running the NullMoth
-> NVIDIA driver, mostly on 30–50 series cards. The suspected cause is GPU firmware (GSP)
-> takeover. Treat this open-source driver with caution. The report dates from October and
-> it is unknown whether it has been fixed. I accept no responsibility for any personal loss.
-
-This repository does **not** contain or install the NullMoth driver.
-
-## Limitation of liability
-
-To the maximum extent permitted by law, any direct or indirect loss arising from the use of
-this repository (data loss, unbootable system, hardware damage, voided warranty, lost time)
-is **borne by the user**. No warranty of any kind is provided.
-
-## Respect
-
-**Deepest respect to the NullMoth team.** They gave 30/40/50-series cards Metal acceleration
-on macOS long after Apple dropped NVIDIA — with no commercial reward, and under the full
-weight of reverse engineering, firmware behaviour, community scrutiny and hardware risk.
-
-Thanks also to OpenCore, Lilu, VirtualSMC, WhateverGreen, VoodooI2C, WTLMtk and every other
-open-source project that made this machine possible.
+**对 NullMoth 团队致以最崇高的敬意**，同时感谢 OpenCore、Lilu、VirtualSMC、WhateverGreen、VoodooI2C、WTLWireless、KSLengYu 等所有开源项目作者。

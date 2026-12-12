@@ -1,0 +1,39 @@
+[English](#english) · [简体中文](#简体中文)
+
+<a id="english"></a>
+
+# Deep-Dive Technical Documentation Index (`docs/`)
+
+All documents in this directory are **English-first bilingual** (complete English text followed by the verbatim Chinese original).
+
+| Document | Topic | Author |
+|---|---|---|
+| [`INSTALL-GUIDE-8F06.md`](INSTALL-GUIDE-8F06.md) | Complete 22-section field guide: clean install 15→26, NullMoth 3.4.1, MT7925, dual/triple-boot, Continuity, S5 shutdown, trackpad polling & fan/CPU tuning | @Game-5040 |
+| [`网卡驱动-连续互通.md`](网卡驱动-连续互通.md) | MT7925 wireless driver & Apple Continuity architecture | @Game-5040 |
+| [`连续互通-AWDL改动记录.md`](连续互通-AWDL改动记录.md) | AWDL PR #17 integration, patches & build changelog | @Game-5040 |
+| [`连续互通攻关全过程-2026-12-05至12-08.md`](连续互通攻关全过程-2026-12-05至12-08.md) | Continuity debugging & bring-up journal (2026-12-05 to 12-08) | @Game-5040 |
+| [`airdrop-feasibility.md`](airdrop-feasibility.md) | AirDrop / AWDL technical feasibility analysis | @Game-5040 |
+| [`Zfan复用评估.md`](Zfan复用评估.md) | Architecture audit & safety evaluation of `ECFanPMIO.kext` / Zfan | @Game-5040 |
+| [`风扇与CPU调度-交付文档.md`](风扇与CPU调度-交付文档.md) | Fan curve & CPU scheduling delivery notes | @Game-5040 |
+| [`风扇与CPU调度-实施计划.md`](风扇与CPU调度-实施计划.md) | Fan curve & CPU scheduling implementation plan | @Game-5040 |
+| [`风扇与CPU调度-技术要求.md`](风扇与CPU调度-技术要求.md) | Fan curve & CPU scheduling technical requirements | @Game-5040 |
+
+---
+
+<a id="简体中文"></a>
+
+# 深度技术文档索引（`docs/`）
+
+本目录下所有技术档案均已升级为 **英语前置 + 完整中文原文对照** 双语格式。
+
+| 文档 | 主题 | 作者 |
+|---|---|---|
+| [`INSTALL-GUIDE-8F06.md`](INSTALL-GUIDE-8F06.md) | 22 节完整安装与全硬件攻关长文（macOS 15→26 全新安装、NullMoth 3.4.1、MT7925、双/三系统、连续互通、关机断电、触控板轮询、风扇与功耗） | @Game-5040 |
+| [`网卡驱动-连续互通.md`](网卡驱动-连续互通.md) | MT7925 网卡驱动与苹果连续互通架构详解 | @Game-5040 |
+| [`连续互通-AWDL改动记录.md`](连续互通-AWDL改动记录.md) | AWDL PR #17 集成、补丁与构建改动记录 | @Game-5040 |
+| [`连续互通攻关全过程-2026-12-05至12-08.md`](连续互通攻关全过程-2026-12-05至12-08.md) | 连续互通攻关全过程日志（2026-12-05 至 12-08） | @Game-5040 |
+| [`airdrop-feasibility.md`](airdrop-feasibility.md) | AirDrop / AWDL 可行性分析报告 | @Game-5040 |
+| [`Zfan复用评估.md`](Zfan复用评估.md) | `ECFanPMIO.kext` 与 Zfan 复用评估与安全加固审计 | @Game-5040 |
+| [`风扇与CPU调度-交付文档.md`](风扇与CPU调度-交付文档.md) | 风扇曲线与 CPU 调度交付文档 | @Game-5040 |
+| [`风扇与CPU调度-实施计划.md`](风扇与CPU调度-实施计划.md) | 风扇曲线与 CPU 调度实施计划 | @Game-5040 |
+| [`风扇与CPU调度-技术要求.md`](风扇与CPU调度-技术要求.md) | 风扇曲线与 CPU 调度技术要求 | @Game-5040 |

@@ -1,3 +1,5 @@
+> **Bilingual (English + 简体中文) main document**: [`README.md`](README.md)
+
 # HP OMEN 16 (Board 8F06 · Ryzen 9 9955HX + RTX 5060 / 5070) · macOS 26 Tahoe
 
 > **Co-maintained Repository**: This project is the official merger of **[@xiaoyizpast/Hackintosh-OMEN-8f06](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06)** and **[@Game-5040/hackintosh-hp-8f06-macos26](https://github.com/Game-5040/hackintosh-hp-8f06-macos26)** (with full Git history and MIT licensing preserved), co-maintained by **@xiaoyizpast** and **@Game-5040**.

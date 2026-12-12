@@ -1,3 +1,35 @@
+[English](#english) · [简体中文](#简体中文)
+
+<a id="english"></a>
+
+# Utility Toolkits Index (`tools/`)
+
+This directory collects utility scripts and native tools maintained by **@xiaoyizpast** and **@Game-5040** for HP OMEN 16 (Board `8F06`, MIT License, with all personal paths sanitized).
+
+> For turnkey EFI deployment and system setup, use the new double-click GUI wizards in **[`installer/`](../installer/README.md)**.
+
+| Directory / File | Purpose | Original Author |
+|---|---|---|
+| [`display-hidpi/`](display-hidpi/) | **2560×1600@240Hz + Retina HiDPI Display Override** installer (unlocks `1440×900`..`2048×1280` @ 240Hz) | @xiaoyizpast |
+| [`brightness/`](brightness/) | Hardware backlight persistence LaunchDaemon (`bl` / `bw` / `ds`) | @Game-5040 |
+| [`s5usb/`](s5usb/) | USB-attached shutdown reboot diagnostics & `S5UsbKill.kext` build/verify helpers | @Game-5040 |
+| [`clamshell/`](clamshell/) | Clamshell external-display daemon (disables sleep & turns off internal backlight on lid close) | @xiaoyizpast |
+| [`boot-verbose/`](boot-verbose/) | One-click `-v` verbose boot toggle | @Game-5040 |
+| [`oc-debug/`](oc-debug/) | Switch between OpenCore DEBUG and RELEASE builds | @Game-5040 |
+| [`oc-fixes/`](oc-fixes/) | Ensure `-vi2c-force-polling` is set in `config.plist` | @Game-5040 |
+| [`oc-picker-tidy/`](oc-picker-tidy/) | Tidy up OpenCore boot picker entries | @Game-5040 |
+| [`vi2c-patch/`](vi2c-patch/) | Synaptics I2C trackpad HID match diagnostics & patcher | @Game-5040 |
+| [`hidpi/`](hidpi/) | CoreGraphics display mode enumerator (`modes.c`) | @Game-5040 |
+| [`wifi/`](wifi/) | MT7925 CLI join (`wifi-join.sh`) & hotspot diagnostics (`wifi-hotspot-debug.sh`) | @Game-5040 |
+| [`wifimenu/`](wifimenu/) | Archived menu bar Wi-Fi client source (macOS 26.0 fallback) | @xiaoyizpast |
+| [`kexts.json`](kexts.json) | Single-source cross-platform kext manifest for all installers | @xiaoyizpast |
+| [`windows/get-efi.ps1`](windows/get-efi.ps1) | **[Deprecated]** Replaced by `installer/windows/安装与制作EFI（双击运行）.bat` | @xiaoyizpast |
+| [`macos/get-efi.sh`](macos/get-efi.sh) | **[Deprecated]** Replaced by `installer/macos/一键部署与系统完善（双击运行）.command` | @xiaoyizpast |
+
+---
+
+<a id="简体中文"></a>
+
 # 工具箱索引（`tools/`）
 
 本目录汇集了 **@xiaoyizpast** 与 **@Game-5040** 为 HP OMEN 16 (8F06) 编写和维护的全部实用工具（均遵循 MIT 许可，已清理个人硬编码路径）。
@@ -18,6 +50,6 @@
 | [`hidpi/`](hidpi/) | macOS CoreGraphics 显示模式底层枚举工具（`modes.c`） | @Game-5040 |
 | [`wifi/`](wifi/) | MT7925 命令行按 SSID 连接（`wifi-join.sh`）与热点排障（`wifi-hotspot-debug.sh`） | @Game-5040 |
 | [`wifimenu/`](wifimenu/) | 非原生前端备选菜单栏 Wi-Fi App 源码 | @xiaoyizpast |
-| [`kexts.json`](kexts.json) | 全平台统一驱动清单（Windows / macOS 部署脚本单一数据源） | @xiaoyizpast |
+| [`kexts.json`](kexts.json) | 全平台统一驱动清单（Windows / macOS 安装向导单一数据源） | @xiaoyizpast |
 | [`windows/get-efi.ps1`](windows/get-efi.ps1) | **[已弃用 / Deprecated]** 请改用 `installer/windows/安装与制作EFI（双击运行）.bat` | @xiaoyizpast |
 | [`macos/get-efi.sh`](macos/get-efi.sh) | **[已弃用 / Deprecated]** 请改用 `installer/macos/一键部署与系统完善（双击运行）.command` | @xiaoyizpast |

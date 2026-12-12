@@ -1,3 +1,149 @@
+[English](#english) · [简体中文](#简体中文)
+
+<a id="english"></a>
+
+# AirDrop / AWDL Feasibility Analysis on Third-Party Wi-Fi Cards
+
+> Bottom line first: **The protocol layer can be reused directly; the bottleneck is macOS's raw 802.11 frame injection capability. Porting is feasible, but takes 4–6 months of effort; in the short term, LocalSend or a Raspberry Pi bridge is recommended.**
+
+## 1. The Problem: Missing `awdl0` Interface
+
+This machine (MT7925 + `MtkWlanNative` 0.4.11) does not have `awdl0`:
+
+```bash
+$ ifconfig awdl0
+ifconfig: interface awdl0 does not exist
+```
+
+The driver author explains in [issue #2](https://github.com/watchthelight-labs/mt7925-hackintosh-wifi-native/issues/2):
+
+> `ifconfig awdl0` finds no interface. … The feasibility spike for AWDL on the MT7925 is **phase C of the Wi-Fi plan**.
+
+Affected features:
+
+| Feature | Depends on AWDL |
+|---|---|
+| AirDrop | ✅ |
+| AirPlay Direct | ✅ |
+| Sidecar (iPad secondary display) | ✅ |
+| Continuity Camera | ✅ |
+| Universal Control | ✅ |
+| Handoff | ✅ |
+| Apple Watch Unlock | ✅ |
+| iPhone Mirroring | ✅ |
+
+## 2. What Is AWDL
+
+Apple's proprietary peer-to-peer Wi-Fi protocol (Apple Wireless Direct Link):
+
+- Reuses the same Wi-Fi card, switching back and forth within **64 ms slots** between the "current AP channel" and "social channels (6 / 44 / 149)"
+- Uses 802.11 management frames (Action frames) for broadcasting, clock synchronization, and master node election
+- Transparent to the user; normal internet connectivity is unaffected
+
+Apple's Broadcom driver builds this logic in; third-party drivers (`MtkWlan`, `itlwm`) only implement "associate to AP + transmit/receive data".
+
+The protocol has been reverse-engineered: [One Billion Apples' Secret Sauce: Apple Wireless Direct Link](https://arxiv.org/abs/1803.09088), along with an open-source Linux implementation [OWL](https://github.com/seemoo-lab/owl).
+
+## 3. Reference Implementation: Owly
+
+[`t4t5/owly`](https://github.com/t4t5/owly) (formerly `omdrop-owl`, Rust, 2.9k stars) — brings AirDrop to non-Apple Wi-Fi cards on Linux, and **its #1 supported card is the MT7925**.
+
+Architecture (6 crates):
+
+| Crate | Purpose | Portability |
+|---|---|---|
+| `owly-awdl` | AWDL protocol: frames, TLVs, synchronization, election, channel sequence, data plane | ✅ **Fully portable** (sans-IO, `no_std`, pure Rust, zero Linux dependencies) |
+| `owly-airdrop` | AirDrop protocol (TLS, certificates, file transfer) | ✅ Mostly portable (`tokio` + `rustls`; `nix` sandbox dependency needs replacement) |
+| `owly-radio` | Wireless radio backend | ❌ **Must be rewritten** |
+| `owlyd` | Daemon | ⚠️ D-Bus must be replaced with XPC |
+| `owly-cli` / `omdrop-owl` | CLI / status bar plugin | ✅ Peripheral |
+
+### Linux Capabilities Required by `owly-radio`
+
+```
+1. nl80211 + netlink   → Create monitor virtual interface, inject raw 802.11 frames, switch channels
+2. TAP device (awdl0)  → Provide link-layer interface to the IP stack
+3. nmcli / ip / ping   → Manage Wi-Fi connections
+4. CAP_NET_ADMIN/RAW   → Permission model
+```
+
+macOS lacks all four: **there is no mac80211 framework**, and third-party kexts do not provide monitor mode or raw frame injection.
+
+## 4. Existing Building Blocks on macOS
+
+[`Network-Weather/mt76-usb-macos`](https://github.com/Network-Weather/mt76-usb-macos) (2026-09, research-grade):
+
+- Pure userspace via libusb / IOKit; **no kext, no root required, does not affect SIP**
+- Supports **MT7921U / MT7925U** USB Wi-Fi adapters
+- **Receive path works**: 2.4 / 5 / 6 GHz, 160 MHz, outputs radiotap pcap
+- **Injection is experimental**: the C version implements MT7921 TXWI injection ("60 spaced probe frames succeeded"), not release-verified
+
+In short: **frame reception is verified, and frame injection has a prototype.**
+
+## 5. Two Porting Paths
+
+### Path A: USB Wi-Fi Adapter + Userspace Radio Backend (No Kext Required)
+
+```
+Hardware:  ALFA AWUS036AXML (MT7921U) or Netgear A9000 (MT7925U)   ~¥300–600
+   ↓
+Low-level: mt76-usb-macos (monitor RX + frame injection)
+   ↓
+Adapter:   Implement owly-radio's Backend trait (up / down / recover)
+            + channel control (6 / 44 / 149) + 64 ms slot timing
+   ↓
+Reuse:     owly-awdl + owly-airdrop (compile as-is for macOS)
+   ↓
+Data plane: macOS lacks TAP → utun + userspace ARP/ND, or built-in smoltcp in Rust
+```
+
+| Item | Assessment |
+|---|---|
+| Protocol layer effort | 2–4 weeks (practically free) |
+| Radio backend effort | **2–3 months** (slot timing is the hard part) |
+| Data plane bridging | 3–4 weeks |
+| Total | **4–6 months** (solo developer familiar with Rust + 802.11) |
+| Major risks | USB injection stability unverified; AWDL slots are extremely timing-sensitive |
+
+### Path B: Wait for `MtkWlan` to Implement Phase C
+
+The author lists AWDL as Phase C of the feasibility study. Once implemented in the driver, the radio backend only needs to call driver interfaces, reducing effort to **a few weeks**. Downside: **no timeline**.
+
+## 6. Unavoidable Limitations
+
+Even if porting succeeds, it will only be a **standalone App / CLI**, **not native system AirDrop** — it cannot hook into `sharingd`, so Finder right-click, the Share menu, and dragging onto Dock icons will not exist. The experience will be "open a window, pick a file, send to iPhone".
+
+## 7. Practical Recommendations
+
+| Option | Cost | Time | Experience |
+|---|---|---|---|
+| **LocalSend** | Free | 5 minutes | 90% close to AirDrop |
+| **Raspberry Pi + USB Wi-Fi running Owly** | ~¥300 | Half a day | True AWDL, relayed via Pi |
+| **Port it yourself (Path A)** | ¥300–600 + 4–6 months | Long | Standalone App |
+| Wait for driver Phase C | 0 | Unknown | Potentially native |
+
+## 8. If You Want to Build It, Verify This Step First
+
+> **Using the `mt76-usb-macos` injection demo on macOS, transmit 1,000 consecutive frames without crashing**
+
+This is the make-or-break gate for the entire path:
+
+- Injection is stable → everything else is an engineering problem
+- Injection is unstable → Path A is dead; only waiting for Phase C remains
+
+## References
+
+- [MtkWlanNative issue #2 — No AWDL interface](https://github.com/watchthelight-labs/mt7925-hackintosh-wifi-native/issues/2)
+- [Owly — AirDrop for non-Apple devices](https://github.com/t4t5/owly)
+- [OWL — Open Wireless Link](https://github.com/seemoo-lab/owl)
+- [One Billion Apples' Secret Sauce (Paper)](https://arxiv.org/abs/1803.09088)
+- [mt76-usb-macos — macOS userspace monitor driver](https://github.com/Network-Weather/mt76-usb-macos)
+- [itlwm issue #292 — AWDL not supported (Intel cards face the same limitation)](https://github.com/OpenIntelWireless/itlwm/issues/292)
+
+---
+
+<a id="简体中文"></a>
+
 # AirDrop / AWDL 在第三方网卡上的可行性分析
 
 > 结论先行：**协议层可以直接复用，卡点在 macOS 的 raw 802.11 注入能力。移植可行，但要 4–6 个月工作量；短期建议用 LocalSend 或树莓派桥接。**
