@@ -2,3 +2,6 @@
 *.zip
 *.dmg
 zfan/Zfan.app/
+
+# Merged from Game-5040/hackintosh-hp-8f06-macos26
+*.swp
