@@ -4,6 +4,13 @@
 
 # Changelog
 
+## v2.1.1 (2026-12-12) — Zfan 3.2.0 Multi-GPU Auto-Detection (RTX 5060 / 5070 / 5070 Ti / 5080 / 5090)
+
+- **Zfan 3.2.0 (`Zfan-3.2.0-macos.dmg`)**:
+  - Automatic NVIDIA Blackwell Laptop GPU detection via live IORegistry PCI `device-id`, `subsystem-id`, `model`, `VRAM,totalMB`, and `nvrm-gpu-profile` — supports **RTX 5060 (`0x2D19`/`2D59`)**, **RTX 5070 (`0x2D18`/`2D58`)**, **RTX 5070 Ti (`0x2F18`/`2F58`)**, **RTX 5080 (`0x2C19`/`2C59`)**, and **RTX 5090 (`0x2C18`/`2C58`)** with real total VRAM (`8/12/16/24 GB`) and official TGP tier reporting.
+  - Upgraded fan curve to **CPU + GPU dual-sensor control** with GPU-tier recommended curves for higher-TGP RTX 5070 Ti (140W) / RTX 5080 (175W) models, plus `GPUTemp.kext` IORegistry temperature fallback when EC `0xB7` reads `0`.
+  - Added dedicated GPU Model & VRAM self-check item and dynamic UI labels.
+
 ## v2.1.0 (2026-12-12) — Native SwiftUI macOS GUI App & 9-Pitfall Windows Anti-Pitfall Suite
 
 - **Native macOS SwiftUI GUI App (`installer/macos/Macos setup tool.app`)**: Built a standalone 4-tab SwiftUI graphical assistant with dedicated custom icon (Health & Pitfall Radar, One-Click Deploy & Modules, Rescue & Rollback Box, Built-in Anti-Pitfall Reference) backed by `SetupApp.swift` + `build-app.sh`.
@@ -47,6 +54,13 @@
 <a id="简体中文"></a>
 
 # 更新日志（CHANGELOG）
+
+## v2.1.1（2026-12-12）— Zfan 3.2.0 全系 RTX 50 GPU 自动识别与多机型适配
+
+- **Zfan 3.2.0（`Zfan-3.2.0-macos.dmg`）**：
+  - 新增 IORegistry PCI `device-id` / `subsystem-id` / `model` / `VRAM,totalMB` / `nvrm-gpu-profile` 自动硬件探测，无需手动切换即可完整适配 **RTX 5060（`2D19`/`2D59`）**、**RTX 5070（`2D18`/`2D58`）**、**RTX 5070 Ti（`2F18`/`2F58`）**、**RTX 5080（`2C19`/`2C59`）** 与 **RTX 5090（`2C18`/`2C58`）**，实时显示真实显存总量（`8/12/16/24 GB`）与官方 TGP 档位。
+  - 温控曲线升级为 **CPU + GPU 双传感器联合驱动**，针对高 TGP 的 5070 Ti（140W）/ 5080（175W）内置更积极的推荐默认曲线与 GPU 温度偏置；当 EC `0xB7` 返回 `0` 时自动回退读取 `GPUTemp.kext` 传感器。
+  - 环境自检新增「GPU 型号与显存自动识别」专项，并移除界面中所有写死的 RTX 5060 / 8192MB / 8F06 字段。
 
 ## v2.1.0（2026-12-12）— 原生 macOS SwiftUI 图形助手 · Windows 三标签页 9 大避坑向导
 

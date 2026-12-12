@@ -8,7 +8,7 @@
 >
 > **Not a generic EFI** — tailored specifically for **HP OMEN 16 / HyperX OMEN PRO 16 (Board `8F06`, Subsystem `103c:8f06`)**. Do not apply directly to other motherboards.
 
-[🪄 Turnkey Win/macOS GUI Installers](installer/README.md) · [🧾 Attribution Matrix (CREDITS)](CREDITS.md) · [📘 Full 22-Section Install Guide](docs/INSTALL-GUIDE-8F06.md) · [📚 Docs Index](docs/README.md) · [🌀 Zfan 3.1.1](zfan/README.md)
+[🪄 Turnkey Win/macOS GUI Installers](installer/README.md) · [🧾 Attribution Matrix (CREDITS)](CREDITS.md) · [📘 Full 22-Section Install Guide](docs/INSTALL-GUIDE-8F06.md) · [📚 Docs Index](docs/README.md) · [🌀 Zfan 3.2.0](zfan/README.md)
 
 ## Verified Hardware & Software Baseline
 
@@ -40,7 +40,7 @@
 | **Bluetooth & Continuity Suite** | ✅ | `WTLWirelessBt` + `BlueToolFixup` + `LegionBtFix` + `BtLeDlFix` + `BtRpaFix` + AWDL (PR #17): **AirDrop (30–45 MB/s), Universal Control, Apple Watch Unlock, Wired/Wireless Sidecar (50–58 fps), Continuity Camera effects & Wireless Desk View** | KSLengYu / @Game-5040 / @xiaoyizpast |
 | **Built-in Dual Mic & Siri** | ✅ | `ACPCapture.kext` (ACP6x PDM DMA) + `ACPMicPlugin.driver` (`'imic'` data source for Siri) | @Game-5040 (`acp6x-pdm-macos`) |
 | **Speakers & 10-Band EQ** | ✅ | `NMXAudio` + optional BlackHole 2ch + CamillaDSP 10-band EQ (`audio/`) | @xiaoyizpast / NullMoth |
-| **Fan / Freq Cap / Power Limit / Telemetry** | ✅ | **Zfan 3.1.1** + `ECFanPMIO.kext` (G-Helper UI, CPPC `MSR 0xC00102B3`, EC `0x37/0x38` PL, rootless NVRM RTX 50 clocks/P-State, battery total power, `nvmtl-boost` AC/battery auto-switch, 0.0% idle CPU) | @xiaoyizpast |
+| **Fan / Freq Cap / Power Limit / Telemetry** | ✅ | **Zfan 3.2.0** + `ECFanPMIO.kext` (G-Helper UI, auto-detects RTX 5060/5070/5070 Ti/5080/5090 & real VRAM, CPPC `MSR 0xC00102B3`, EC `0x37/0x38` PL, rootless NVRM clocks/P-State, battery total power, dual-sensor fan curve, `nvmtl-boost` AC/battery auto-switch, 0.0% idle CPU) | @xiaoyizpast |
 | **GPU Temperature (SMC)** | ✅ | `GPUTemp.kext` reading Blackwell THERM `0xAD0A90..A4` → SMC `TG0D` / `TG0P` | @Game-5040 (`gputemp-macos`) |
 | **Shutdown with USB Attached** | ✅ | `S5UsbKill.kext` (IOKit PM tree `systemWillShutdown` hook clearing xHCI PME + D3hot) | @Game-5040 (`s5usbkill-macos`) |
 | **Battery & AC Adapter Status** | ✅ | `ECEnabler` + `SMCBatteryManager` + custom 8F06 `SSDT-AC.aml` (EC `0x40` bit0) | @xiaoyizpast |
@@ -61,7 +61,7 @@ Legacy scripts (`tools/windows/get-efi.ps1` and `tools/macos/get-efi.sh`) are of
 - **macOS (Native SwiftUI GUI App — Health Radar + One-Click Setup + Instant Rollback)**: After installing NullMoth NVIDIA **3.4.1** via [1401](https://github.com/nullmoth/1401), double-click in Finder:
   - **`installer/macos/Macos setup tool.app`** (or **`installer/macos/一键部署与系统完善（双击运行）.command`**)
   - Native 4-tab SwiftUI interface with 14-item Health & Pitfall Radar, One-Click Full Setup (inherits real SMBIOS, bundles `NullMothSafe.efi`), Desktop EFI + `RecoveryKit` export, One-Click Rollback, and built-in Pitfall Reference.
-- Standalone **Zfan 3.1.1** (`Zfan-3.1.1-macos.dmg`) is available on [Releases](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06/releases).
+- Standalone **Zfan 3.2.0** (`Zfan-3.2.0-macos.dmg`) is available on [Releases](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06/releases).
 
 ## 3. Repository Structure
 
@@ -69,7 +69,7 @@ Legacy scripts (`tools/windows/get-efi.ps1` and `tools/macos/get-efi.sh`) are of
 Hackintosh-OMEN-8f06/
 ├── installer/                   # [NEW] Turnkey double-click GUI wizards for Windows & macOS (v2.0.0)
 ├── boards/8F06/                 # OpenCore 1.0.9 EFI template, ACPI & SSDT-AC source
-├── zfan/                        # Zfan 3.1.1 (G-Helper UI + ECFanPMIO.kext + DMG packager)
+├── zfan/                        # Zfan 3.2.0 (G-Helper UI + multi-GPU auto-detect + ECFanPMIO.kext + DMG)
 ├── mic/                         # Built-in dual mic driver (Game-5040/acp6x-pdm-macos, MIT)
 ├── audio/                       # 10-band speaker EQ (BlackHole + CamillaDSP)
 ├── drivers/                     # Integrated MIT driver source repos (s5usbkill, gputemp, continuity-camera-caps)
@@ -100,7 +100,7 @@ Hackintosh-OMEN-8f06/
 >
 > **不是通用 EFI**，专用于 **HP OMEN 16 / HyperX OMEN PRO 16（主板 ID `8F06`，子系统 `103c:8f06`）**。其他机型请勿直接套用。
 
-[🪄 Windows/macOS 双击懒人安装向导](installer/README.md) · [🧾 各模块方案归属表单](CREDITS.md) · [📘 22 节完整实战与踩坑长文](docs/INSTALL-GUIDE-8F06.md) · [📚 文档总索引](docs/README.md) · [🌀 Zfan 3.1.1 控制中心](zfan/README.md)
+[🪄 Windows/macOS 双击懒人安装向导](installer/README.md) · [🧾 各模块方案归属表单](CREDITS.md) · [📘 22 节完整实战与踩坑长文](docs/INSTALL-GUIDE-8F06.md) · [📚 文档总索引](docs/README.md) · [🌀 Zfan 3.2.0 控制中心](zfan/README.md)
 
 ## 核心环境与双机型验证
 
@@ -132,7 +132,7 @@ Hackintosh-OMEN-8f06/
 | **蓝牙 & 连续互通全家桶** | ✅ | `WTLWirelessBt` + `BlueToolFixup` + `LegionBtFix` + `BtLeDlFix` + `BtRpaFix` + AWDL（PR #17）：**AirDrop 双向（30–45 MB/s）、通用控制、Apple Watch 解锁、有线/无线 Sidecar（无线 50–58 fps）、连续互通相机特效与无线桌上视角** | KSLengYu / @Game-5040 / @xiaoyizpast |
 | **内置双麦阵列 & Siri** | ✅ | `ACPCapture.kext` (ACP6x PDM DMA) + `ACPMicPlugin.driver`（含 `'imic'` 控件支持 Siri） | @Game-5040 (`acp6x-pdm-macos`) |
 | **扬声器输出 & EQ** | ✅ | `NMXAudio` 原生输出 + 可选 BlackHole 2ch + CamillaDSP 10 段系统级均衡器 (`audio/`) | @xiaoyizpast / NullMoth |
-| **风扇 / 限频 / 功耗墙 / 遥测** | ✅ | **Zfan 3.1.1** + `ECFanPMIO.kext`（G-Helper 风格面板、CPPC 频率上限、EC `0x37/0x38` 功耗墙、NVRM 免 root 实时 RTX 50 频率/P-State、电池整机功耗、`nvmtl-boost` 电源联动、后台 0.0% 空闲 CPU） | @xiaoyizpast |
+| **风扇 / 限频 / 功耗墙 / 遥测** | ✅ | **Zfan 3.2.0** + `ECFanPMIO.kext`（G-Helper 风格面板、自动识别 RTX 5060/5070/5070 Ti/5080/5090 与真实显存、CPPC 频率上限、EC `0x37/0x38` 功耗墙、NVRM 免 root 实时频率/P-State、双传感器温控曲线、电池整机功耗、`nvmtl-boost` 电源联动、后台 0.0% 空闲 CPU） | @xiaoyizpast |
 | **GPU 温度 (SMC)** | ✅ | `GPUTemp.kext` 直读 Blackwell THERM `0xAD0A90..A4`，发布标准 SMC `TG0D`/`TG0P` | @Game-5040 (`gputemp-macos`) |
 | **关机断电（插 USB 不重启）** | ✅ | `S5UsbKill.kext`（挂入 IOKit PM 树 `systemWillShutdown` 清 xHCI PME 并置 D3hot） | @Game-5040 (`s5usbkill-macos`) |
 | **电池与交流电状态** | ✅ | `ECEnabler` + `SMCBatteryManager` + 8F06 专用 `SSDT-AC.aml`（读 EC `0x40` bit0） | @xiaoyizpast |
@@ -149,7 +149,7 @@ v2.0.0 **彻底从零重构了 Windows 与 macOS 双端安装及完善程序**�
 
 - **Windows 端（双击图形向导，零 Python / 零命令行）**：解压本仓库后直接双击 **`installer\windows\安装与制作EFI（双击运行）.bat`**，支持自动检测 8F06 硬件与 U 盘、桌面生成 / 直写 U 盘 / 非破坏性写本机 ESP（自动整盘备份，100% 保留 `\EFI\Microsoft`）/ HP `bootmgfw` 安全兼容模式、国内镜像容错与自动随机 SMBIOS。
 - **macOS 端（原生 SwiftUI 图形界面 App：体检雷达 + 一键满血 + 急救回滚）**：通过 [NullMoth 1401](https://github.com/nullmoth/1401) 安装 NVIDIA 3.4.1 后，在访达直接双击 **`installer/macos/Macos setup tool.app`**（或双击 **`installer/macos/一键部署与系统完善（双击运行）.command`**），自带 14 项体检与防闪烁雷达、一键满血部署（自动继承真实 SMBIOS、附带 `NullMothSafe.efi`）、导出桌面 `EFI + RecoveryKit`、一键备份还原与 9 大避坑速查卡。
-- 独立图形安装包 **`Zfan-3.1.1-macos.dmg`** 可从 [Releases](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06/releases) 直接下载。
+- 独立图形安装包 **`Zfan-3.2.0-macos.dmg`** 可从 [Releases](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06/releases) 直接下载。
 
 ## 三、关键避坑速查（必看）
 
