@@ -60,7 +60,7 @@ final class SetupController: ObservableObject {
     @Published var tasks: [DeployTask] = [
         DeployTask(id: "efi-esp",    title: "升级本机 ESP 至最新 26.7.3 黄金 EFI", subtitle: "自动整盘备份 + 无缝继承原真实 SMBIOS + 保留 Windows/Ubuntu + 附带 NullMothSafe.efi", author: "@xiaoyizpast & @Game-5040", selected: true),
         DeployTask(id: "mic",        title: "安装内置双麦与 Siri 驱动 (ACP6x PDM)", subtitle: "ACPCapture.kext + ACPMicPlugin.driver，支持会议软件与 Siri", author: "@Game-5040", selected: true),
-        DeployTask(id: "zfan",       title: "安装 Zfan 3.1.1 散热/功耗/频率/GPU 遥测中心", subtitle: "G-Helper 风格面板、NVRM 免 root 频率、电池整机功耗、GPU Boost 电源联动、0% 空闲 CPU", author: "@xiaoyizpast", selected: true),
+        DeployTask(id: "zfan",       title: "安装 Zfan 3.2.0 散热/功耗/频率/GPU 遥测中心", subtitle: "G-Helper 风格面板、多型号 RTX 50 自动识别、NVRM 免 root 频率、电池整机功耗、GPU Boost 电源联动、0% 空闲 CPU", author: "@xiaoyizpast", selected: true),
         DeployTask(id: "hidpi",      title: "解锁内屏 240Hz 真高刷与 Retina HiDPI 缩放", subtitle: "自动识别面板 EDID 解锁 1440×900..2048×1280 @ 240Hz 并关闭 Dock 放大掉帧", author: "@xiaoyizpast", selected: true),
         DeployTask(id: "brightness", title: "安装硬件背光重启记忆守护", subtitle: "重启或息屏唤醒后自动恢复上次亮度（零 fork 常驻守护，<0.1% CPU）", author: "@Game-5040", selected: true),
         DeployTask(id: "cam-caps",   title: "安装连续互通相机特效与无线桌上视角垫片", subtitle: "解锁人像/影室光特效与无线桌上视角（caps-only 垫片）", author: "@Game-5040", selected: true),
@@ -312,7 +312,7 @@ struct ContentView: View {
                     Text("@xiaoyizpast & @Game-5040")
                         .font(.system(size: 10))
                         .foregroundColor(.secondary)
-                    Text("MIT License · v2.1.0")
+                    Text("MIT License · v2.1.1")
                         .font(.system(size: 10))
                         .foregroundColor(.secondary.opacity(0.8))
                 }
