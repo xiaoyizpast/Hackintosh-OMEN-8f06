@@ -83,13 +83,18 @@ final class SetupController: ObservableObject {
     let assistantScript: String
 
     init() {
-        // Locate repository root relative to bundle path (.../installer/macos/OMEN 8F06 Setup.app)
+        // 1. Prefer bundled self-contained payload (when installed from DMG into /Applications)
+        // 2. Fallback to repository root relative to .../installer/macos/Macos setup tool.app
+        let fm = FileManager.default
+        let embedded = (Bundle.main.resourcePath ?? "") + "/payload"
         let bundleURL = Bundle.main.bundleURL
-        let candidate = bundleURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path
-        if FileManager.default.fileExists(atPath: candidate + "/installer/macos/omen-8f06-assistant.sh") {
-            self.repoRoot = candidate
+        let repoCandidate = bundleURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path
+        if fm.fileExists(atPath: embedded + "/installer/macos/omen-8f06-assistant.sh") {
+            self.repoRoot = embedded
+        } else if fm.fileExists(atPath: repoCandidate + "/installer/macos/omen-8f06-assistant.sh") {
+            self.repoRoot = repoCandidate
         } else {
-            self.repoRoot = FileManager.default.currentDirectoryPath
+            self.repoRoot = fm.currentDirectoryPath
         }
         self.assistantScript = self.repoRoot + "/installer/macos/omen-8f06-assistant.sh"
         refreshAll()
