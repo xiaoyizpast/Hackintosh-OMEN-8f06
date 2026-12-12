@@ -86,7 +86,7 @@ struct ZfanRootView: View {
                 HStack(spacing: 5) {
                     Text("Zfan")
                         .font(.system(size: 14.5, weight: .bold, design: .rounded))
-                    Text("3.1.1")
+                    Text("3.2.0")
                         .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
                         .foregroundColor(.accentColor)
                         .padding(.horizontal, 5)
@@ -94,9 +94,10 @@ struct ZfanRootView: View {
                         .background(Color.accentColor.opacity(0.15))
                         .clipShape(Capsule())
                 }
-                Text("OMEN 16 (8F06) · Ryzen 9 9955HX")
+                Text("OMEN 16 (\(store.snap.gpuInfo.boardId)) · \(store.snap.cpuShortName) · \(store.snap.gpuInfo.shortName)")
                     .font(.system(size: 10))
                     .foregroundColor(.secondary)
+                    .lineLimit(1)
             }
 
             Spacer()
@@ -174,7 +175,7 @@ struct ZfanRootView: View {
                 // 1. CPU: Temp + Live Frequency + Live Package Power + Active Cap
                 DetailedMetricCard(
                     icon: "cpu",
-                    title: "CPU · 9955HX",
+                    title: "CPU · \(s.cpuShortName)",
                     badgeText: s.cpuWatts > 0 ? String(format: "%.1f W", s.cpuWatts) : "-- W",
                     badgeColor: .indigo,
                     primary: s.ecOK ? "\(s.cpuTemp)°C" : "--",
@@ -184,18 +185,19 @@ struct ZfanRootView: View {
                     detailRight: "墙 \(store.targetPowerLabel)"
                 )
 
-                // 2. GPU: Temp + Live Core Clock (NVRM) + P-State + Mem Clock + Util/VRAM + Power status
+                // 2. GPU: Auto-detected RTX 5060 / 5070 / 5070 Ti / 5080 + Temp + Live Core Clock (NVRM) + P-State + VRAM
                 DetailedMetricCard(
                     icon: "display",
-                    title: "GPU · RTX 5060",
+                    title: "GPU · \(s.gpuInfo.shortName)",
                     badgeText: s.nvrmOK ? "\(s.gpuPStateLabel) · \(s.gpuUtil)%" : "\(s.gpuUtil)%",
                     badgeColor: s.gpuPState == 0 ? .orange : .cyan,
                     primary: s.gpuTemp > 0 ? "\(s.gpuTemp)°C" : "--",
                     primaryColor: tempColor(s.gpuTemp),
                     secondaryHeadline: s.gpuCoreMHz > 0 ? "\(s.gpuCoreMHz) MHz" : "-- MHz",
-                    detailLeft: s.gpuMemMHz > 0 ? "显存 \(s.gpuMemMHz)M · \(String(format: "%.1fG", s.vramUsedMB / 1024.0))" : String(format: "显存 %.1fG", s.vramUsedMB / 1024.0),
+                    detailLeft: gpuVramDetailLabel(s),
                     detailRight: gpuPowerShortLabel(s)
                 )
+                .help("\(s.gpuInfo.fullName)\nPCI: \(s.gpuInfo.pciIdString) · 核心: \(s.gpuInfo.chip) · 显存: \(s.gpuInfo.vramTotalGBString)\n官方 TGP 档位: \(s.gpuInfo.tgpRange) · 温度来源: \(s.gpuTempSource)")
             }
 
             HStack(spacing: 6) {
@@ -228,11 +230,18 @@ struct ZfanRootView: View {
         }
     }
 
+    private func gpuVramDetailLabel(_ s: TelemetrySnapshot) -> String {
+        let usedG = s.vramUsedMB / 1024.0
+        let totalG = (s.vramTotalMB / 1024.0).rounded()
+        let vramStr = totalG >= 1 ? String(format: "%.1f/%.0fG", usedG, totalG) : String(format: "%.1fG", usedG)
+        return s.gpuMemMHz > 0 ? "\(s.gpuMemMHz)M · \(vramStr)" : "显存 \(vramStr)"
+    }
+
     private func gpuPowerShortLabel(_ s: TelemetrySnapshot) -> String {
         if let other = s.otherPlatformWatts {
             return String(format: "余≈%.0fW", other)
         }
-        return "功耗 N/A"
+        return s.gpuInfo.chip.isEmpty ? "功耗 N/A" : s.gpuInfo.chip
     }
 
     private func powerCardBadge(_ s: TelemetrySnapshot) -> String {
@@ -272,7 +281,7 @@ struct ZfanRootView: View {
         if let chgW = s.chargeWatts {
             return String(format: "充电 %.2fA (+%.1fW) · 墙插无传感器", s.batteryCurrentA, chgW)
         }
-        return "8F06插电无总表 · 拔电实测整机"
+        return "\(s.gpuInfo.boardId)插电无总表 · 拔电实测整机"
     }
 
     private func tempColor(_ temp: Int) -> Color {
@@ -555,7 +564,7 @@ struct ZfanRootView: View {
                 } else {
                     VStack(spacing: 5) {
                         HStack {
-                            Text("拖动 4 个温控节点（橙点=当前 \(store.snap.cpuTemp)°C → \(store.evaluateCurve(temp: Double(store.snap.cpuTemp)))%）")
+                            Text("拖动 4 个节点（CPU \(store.snap.cpuTemp)° / GPU \(store.snap.gpuTemp)° → \(store.evaluateCurve(temp: store.effectiveThermalTemp))%）")
                                 .font(.system(size: 10))
                                 .foregroundColor(.secondary)
                             Spacer()
@@ -568,8 +577,8 @@ struct ZfanRootView: View {
                         }
                         InteractiveFanCurveView(
                             points: store.curvePoints,
-                            currentTemp: Double(store.snap.cpuTemp),
-                            targetPct: Double(store.evaluateCurve(temp: Double(store.snap.cpuTemp))),
+                            currentTemp: store.effectiveThermalTemp,
+                            targetPct: Double(store.evaluateCurve(temp: store.effectiveThermalTemp)),
                             onDrag: { idx, t, s in
                                 store.updateCurvePoint(index: idx, temp: t, speed: s)
                             },

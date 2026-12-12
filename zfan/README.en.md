@@ -4,9 +4,9 @@
 
 <a id="english"></a>
 
-# Zfan 3.1.1 — Fan, Frequency Cap, Power Limit, GPU Boost & Telemetry Control for HP OMEN 16 (8F06)
+# Zfan 3.2.0 — Fan, Frequency Cap, Power Limit, GPU Boost & Telemetry Control for HP OMEN 16 (8F06)
 
-**Complete G-Helper-style SwiftUI control center + `ECFanPMIO.kext` (0.2) for HP OMEN 16 (`103c:8f06`, Ryzen 9 9955HX + RTX 5060 / 5070).**
+**Complete G-Helper-style SwiftUI control center + `ECFanPMIO.kext` (0.2) for HP OMEN 16 (`103c:8f06`, Ryzen 9 9955HX + auto-detected RTX 5060 / 5070 / 5070 Ti / 5080 / 5090 Laptop).**
 
 | Item | Specification |
 |---|---|
@@ -20,8 +20,9 @@
 | **GPU Boost Auto-Switch** | Built-in quick toggle & AC/Battery auto-switch for NullMoth `nvmtl-boost` (fixes 240Hz Stage Manager animation drops) |
 | Author & License | `@xiaoyizpast` · MIT License |
 
-## Highlights (3.0.0 → 3.1.1)
+## Highlights (3.0.0 → 3.2.0)
 
+- **3.2.0 (2026-12-12)**: Automatic NVIDIA Blackwell Laptop GPU detection (**RTX 5060 / 5070 / 5070 Ti / 5080 / 5090**, PCI ID + `nvrm-gpu-profile` + real VRAM total), GPU-tier-aware dual-sensor fan curve for 140W/175W GPUs, `GPUTemp.kext` IORegistry fallback when EC returns 0, and dedicated GPU self-check item.
 - **3.1.1 (2026-12-12)**: Reduced background idle CPU usage from ~21% down to **0.0%** by skipping slow kernel `IODelay` MSR (`kern.cpufreq` / `kern.cpupower`) and NVRM telemetry polls whenever the popover panel is closed.
 - **3.1.0 (2026-12-11)**:
   - Added `NVRMTelemetry.swift` — rootless live **RTX 50 GPU Core/Memory clocks & P-State** directly from NullMoth `NVRM`.
@@ -31,7 +32,7 @@
 
 ## Quick Install
 
-Download **`Zfan-3.1.1-macos.dmg`** from [Releases](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06/releases), or build & install from source:
+Download **`Zfan-3.2.0-macos.dmg`** from [Releases](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06/releases), or build & install from source:
 
 ```bash
 bash zfan/build.sh --dmg

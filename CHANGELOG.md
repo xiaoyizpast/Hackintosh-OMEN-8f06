@@ -4,6 +4,16 @@
 
 # Changelog
 
+## v2.1.0 (2026-12-12) — Native SwiftUI macOS GUI App & 9-Pitfall Windows Anti-Pitfall Suite
+
+- **Native macOS SwiftUI GUI App (`installer/macos/OMEN 8F06 Setup.app`)**: Built a standalone 4-tab SwiftUI graphical assistant (Health & Pitfall Radar, One-Click Deploy & Modules, Rescue & Rollback Box, Built-in Anti-Pitfall Reference) backed by `SetupApp.swift` + `build-app.sh`.
+- **Upgraded Windows 3-Tab Anti-Pitfall GUI (`installer/windows/OMEN-8F06-Wizard.ps1`)**:
+  - Fixed Windows `BCD` lock backup failure (`bcdedit /export BCD.bak` + `robocopy /XF BCD`).
+  - Added two-step removable USB hidden GPT ESP mounting (avoids Windows 11 VDS error) and auto-copied `RecoveryKit/` to visible USB data partitions.
+  - Enhanced HP 8F06 mode with no-BOM `.contentVisibility = Disabled` to eliminate OpenCore menu loops, plus SHA-256 verified `NullMothSafe.efi` auto-inclusion.
+  - Added **Tab 2: Dual-Boot & USB Toolbox** (one-click 8-hour UTC clock fix with China NTP, Fast Startup disable, hidden USB ESP mount/unmount, OpenCore/Panic log extractor) and **Tab 3: 9-Pitfall Checklist**.
+- **Integrated Handover Recovery Kit & Bilingual Pitfall Docs**: Added `installer/recovery-kit/` (`finish-setup.sh`, `reset-to-setup.sh` v2 fixing macOS 26 `dscl -14120`, `WTLWireless/recovery-wifi.sh`), `tools/windows/{fix-windows-utc-time,revert-windows-local-time,toggle-usb-esp,grab-oc-logs}.ps1`, [`docs/INSTALL-PITFALLS-26.md`](docs/INSTALL-PITFALLS-26.md), [`docs/DUALBOOT-TIMEZONE.md`](docs/DUALBOOT-TIMEZONE.md), and [`docs/DISPLAY-SMOOTHNESS-240HZ.md`](docs/DISPLAY-SMOOTHNESS-240HZ.md).
+
 ## v2.0.0 (2026-12-12) — Unified Co-Maintained Release · Turnkey GUI Installers · Zfan 3.1.1
 
 ### 1. Official Repository Merger & Co-Maintenance
@@ -37,6 +47,16 @@
 <a id="简体中文"></a>
 
 # 更新日志（CHANGELOG）
+
+## v2.1.0（2026-12-12）— 原生 macOS SwiftUI 图形助手 · Windows 三标签页 9 大避坑向导
+
+- **全新原生 macOS SwiftUI 图形应用（`installer/macos/OMEN 8F06 Setup.app`）**：四页原生图形界面（14 项体检与防闪烁雷达、一键部署与满血完善、急救与桌面备份回滚箱、内置避坑百科），免 Xcode 直接双击运行。
+- **全面升级 Windows 三标签页防踩坑图形向导（`installer/windows/OMEN-8F06-Wizard.ps1`）**：
+  - 修复 Windows 独占锁定 `BCD` 导致的备份失败（改用 `bcdedit /export` + `robocopy /XF BCD`）；
+  - U 盘模式采用两步法安全挂载隐藏 GPT ESP（避开 Win11 VDS 报错），并同步复制 `RecoveryKit/` 到可见数据分区；
+  - HP 8F06 兼容模式自动写无 BOM `.contentVisibility = Disabled` 消除选单套娃，并自动校验拉取 `NullMothSafe.efi`；
+  - 新增 **工具箱标签页**（一键修复双系统 8 小时时间差 + 国内 NTP、关闭快速启动、挂载/卸载隐藏 U 盘 ESP、提取 OpenCore/Panic 日志）与 **9 大避坑速查页**。
+- **收入交接包急救套件与双语避坑文档**：新增 `installer/recovery-kit/`（`finish-setup.sh`、修复 `dscl -14120` 的 `reset-to-setup.sh` v2、`WTLWireless/recovery-wifi.sh`）、`tools/windows/` 双系统与 U 盘脚本、[`docs/INSTALL-PITFALLS-26.md`](docs/INSTALL-PITFALLS-26.md)、[`docs/DUALBOOT-TIMEZONE.md`](docs/DUALBOOT-TIMEZONE.md) 与 [`docs/DISPLAY-SMOOTHNESS-240HZ.md`](docs/DISPLAY-SMOOTHNESS-240HZ.md)。
 
 ## v2.0.0（2026-12-12）— 仓库正式合并 · 双击懒人图形向导 · Zfan 3.1.1 · 全仓英前双语
 

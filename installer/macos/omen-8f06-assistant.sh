@@ -217,8 +217,28 @@ deploy_efi_core() {
   COPYFILE_DISABLE=1 cp -RX "$EFI_TEMPLATE" "$stage"
   rm -f "$stage/OC/Kexts/README.md"
 
-  echo "==> [EFI 2/4] 自动拉取 macOS 26.7.3 全部驱动（智能镜像容错）..."
+  echo "==> [EFI 2/4] 自动拉取 macOS 26.7.3 全部驱动与 NullMothSafe.efi 急救工具（智能镜像容错）..."
   fetch_kexts_smart "$stage/OC/Kexts" "$profile" || { rm -rf "$work"; return 1; }
+
+  # 拉取官方 NullMothSafe.efi（防装完驱动首启卡死急救）
+  mkdir -p "$stage/OC/Tools"
+  local safe_url="https://raw.githubusercontent.com/nullmoth/1401/3742afa/mac/Resources/NullMothSafe.efi"
+  local safe_sha="54f03812a91bed6ec7ad755554c520316443c8e08f755d25420f289cb2e9d734"
+  local has_safe=0
+  for prefix in "$(pick_best_mirror)" "https://gh-proxy.com/" ""; do
+    local u="${prefix:+${prefix%/}/}$safe_url"
+    if curl -fsSL --connect-timeout 8 --max-time 30 "$u" -o "$stage/OC/Tools/NullMothSafe.efi" 2>/dev/null; then
+      if [ "$(shasum -a 256 "$stage/OC/Tools/NullMothSafe.efi" | awk '{print $1}')" = "$safe_sha" ]; then
+        has_safe=1
+        echo "  [OK] NullMothSafe.efi SHA-256 校验通过"
+        break
+      fi
+    fi
+  done
+  if [ "$has_safe" -eq 0 ]; then
+    rm -f "$stage/OC/Tools/NullMothSafe.efi"
+    echo "  [WARN] NullMothSafe.efi 下载跳过（不影响核心启动）"
+  fi
 
   local esp_dev="" esp_mnt="" old_cfg=""
   if [ "$target_mode" = "esp" ]; then
@@ -235,9 +255,9 @@ deploy_efi_core() {
   fi
 
   echo "==> [EFI 3/4] 自动保留原真实 SMBIOS（或生成新随机 SMBIOS）并校验..."
-  python3 - "$stage/OC/config.plist" "$old_cfg" <<'PY'
+  python3 - "$stage/OC/config.plist" "$old_cfg" "$has_safe" <<'PY'
 import os, plistlib, secrets, sys, uuid
-stage_cfg, old_cfg = sys.argv[1], sys.argv[2]
+stage_cfg, old_cfg, has_safe = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
 d = plistlib.load(open(stage_cfg, "rb"))
 gen = d["PlatformInfo"]["Generic"]
 inherited = False
@@ -262,6 +282,21 @@ if not inherited:
     rom[0] = (rom[0] & 0xFE) | 0x02
     gen["ROM"] = bytes(rom)
     print(f"  [OK] 已自动生成本机独立 SMBIOS: {gen['SystemSerialNumber']}")
+if has_safe:
+    tools = d.setdefault("Misc", {}).setdefault("Tools", [])
+    if not any(t.get("Path") == "NullMothSafe.efi" for t in tools):
+        tools.append({
+            "Arguments": "",
+            "Auxiliary": True,
+            "Comment": "NullMoth 1401 emergency recovery tool (boot without NVIDIA driver)",
+            "Enabled": True,
+            "Flavour": "Auto",
+            "FullNvramAccess": False,
+            "Name": "1401: NullMothSafe Recovery",
+            "Path": "NullMothSafe.efi",
+            "RealPath": False,
+            "TextMode": False,
+        })
 plistlib.dump(d, open(stage_cfg, "wb"), sort_keys=False)
 PY
   plutil -lint "$stage/OC/config.plist"
@@ -273,6 +308,11 @@ PY
     rm -rf "$out_dir"
     COPYFILE_DISABLE=1 cp -RX "$stage" "$out_dir"
     find "$out_dir" -name '._*' -delete 2>/dev/null || true
+    if [ -d "$REPO_ROOT/installer/recovery-kit" ]; then
+      rm -rf "$DESKTOP/OMEN-8F06-EFI/RecoveryKit"
+      COPYFILE_DISABLE=1 cp -RX "$REPO_ROOT/installer/recovery-kit" "$DESKTOP/OMEN-8F06-EFI/RecoveryKit"
+      echo "  [OK] 已附带 RecoveryKit（联网 / 黑屏急救包）至: $DESKTOP/OMEN-8F06-EFI/RecoveryKit"
+    fi
     echo "  [OK] 完整 EFI 已导出至桌面: $out_dir"
   else
     local bk="$DESKTOP/EFI-backup-$(date +%Y%m%d-%H%M%S).zip"
@@ -457,6 +497,55 @@ case "${1:-}" in
     ;;
   --efi-desktop)
     deploy_efi_core "desktop" "full"
+    exit 0
+    ;;
+  --efi-esp)
+    deploy_efi_core "esp" "full"
+    exit 0
+    ;;
+  --fix-common)
+    fix_common_issues
+    exit 0
+    ;;
+  --rollback-file)
+    zip_path="${2:?missing backup zip path}"
+    [ -f "$zip_path" ] || { echo "[ERR] 找不到备份包: $zip_path"; exit 1; }
+    ensure_sudo
+    esp_dev="$(diskutil list internal physical | awk '/EFI/ {print $NF; exit}')"
+    esp_mnt="$(diskutil info "$esp_dev" | awk -F': *' '/Mount Point:/ {print $2}')"
+    if [ -z "$esp_mnt" ]; then
+      run_root diskutil mount "$esp_dev" >/dev/null
+      esp_mnt="$(diskutil info "$esp_dev" | awk -F': *' '/Mount Point:/ {print $2}')"
+    fi
+    tmp="$(mktemp -d /tmp/omen8f06-restore.XXXXXX)"
+    unzip -q "$zip_path" -d "$tmp"
+    [ -d "$tmp/EFI/OC" ] || { rm -rf "$tmp"; echo "[ERR] 备份包缺少 EFI/OC"; exit 1; }
+    run_root rm -rf "$esp_mnt/EFI/OC" "$esp_mnt/EFI/BOOT"
+    COPYFILE_DISABLE=1 run_root cp -RX "$tmp/EFI/OC" "$esp_mnt/EFI/OC"
+    [ -d "$tmp/EFI/BOOT" ] && COPYFILE_DISABLE=1 run_root cp -RX "$tmp/EFI/BOOT" "$esp_mnt/EFI/BOOT"
+    [ -d "$tmp/EFI/Boot" ] && COPYFILE_DISABLE=1 run_root cp -RX "$tmp/EFI/Boot" "$esp_mnt/EFI/BOOT"
+    run_root find "$esp_mnt/EFI/OC" -name '._*' -delete 2>/dev/null || true
+    rm -rf "$tmp"
+    echo "  [OK] 已成功从 $(basename "$zip_path") 还原本机 ESP！"
+    exit 0
+    ;;
+  --run-batch)
+    shift
+    ensure_sudo
+    for task in "$@"; do
+      case "$task" in
+        efi-esp)     deploy_efi_core "esp" "full" ;;
+        efi-desktop) deploy_efi_core "desktop" "full" ;;
+        mic)         run_root bash "$REPO_ROOT/mic/install.sh" ;;
+        zfan)        run_root bash "$REPO_ROOT/zfan/setup.sh" ;;
+        hidpi)       run_root bash "$REPO_ROOT/tools/display-hidpi/install.sh" ;;
+        brightness)  run_root bash "$REPO_ROOT/tools/brightness/install.sh" ;;
+        cam-caps)    run_root bash "$REPO_ROOT/drivers/continuity-camera-caps/src/install.sh" ;;
+        audio-eq)    run_root bash "$REPO_ROOT/audio/install.sh" ;;
+        fix-common)  fix_common_issues ;;
+        verbose)     run_root bash "$REPO_ROOT/tools/boot-verbose/boot-verbose.sh" ;;
+      esac
+    done
     exit 0
     ;;
 esac

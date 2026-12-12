@@ -9,6 +9,8 @@ All documents in this directory are **English-first bilingual** (complete Englis
 | Document | Topic | Author |
 |---|---|---|
 | [`INSTALL-GUIDE-8F06.md`](INSTALL-GUIDE-8F06.md) | Complete 22-section field guide: clean install 15→26, NullMoth 3.4.1, MT7925, dual/triple-boot, Continuity, S5 shutdown, trackpad polling & fan/CPU tuning | @Game-5040 |
+| [`INSTALL-PITFALLS-26.md`](INSTALL-PITFALLS-26.md) | macOS 26.7.3 installation, Recovery Wi-Fi, black-screen Setup Assistant, HP ESP menu loop & 9 real-world pitfalls | @xiaoyizpast |
+| [`DUALBOOT-TIMEZONE.md`](DUALBOOT-TIMEZONE.md) | Windows + macOS dual-boot 8-hour clock drift & China NTP sync fix | @xiaoyizpast |
 | [`DISPLAY-SMOOTHNESS-240HZ.md`](DISPLAY-SMOOTHNESS-240HZ.md) | System animation stutter, true 240Hz HiDPI, Dock/Stage Manager smoothness & Electron UI flicker troubleshooting guide | @xiaoyizpast |
 | [`网卡驱动-连续互通.md`](网卡驱动-连续互通.md) | MT7925 wireless driver & Apple Continuity architecture | @Game-5040 |
 | [`连续互通-AWDL改动记录.md`](连续互通-AWDL改动记录.md) | AWDL PR #17 integration, patches & build changelog | @Game-5040 |
@@ -30,6 +32,8 @@ All documents in this directory are **English-first bilingual** (complete Englis
 | 文档 | 主题 | 作者 |
 |---|---|---|
 | [`INSTALL-GUIDE-8F06.md`](INSTALL-GUIDE-8F06.md) | 22 节完整安装与全硬件攻关长文（macOS 15→26 全新安装、NullMoth 3.4.1、MT7925、双/三系统、连续互通、关机断电、触控板轮询、风扇与功耗） | @Game-5040 |
+| [`INSTALL-PITFALLS-26.md`](INSTALL-PITFALLS-26.md) | macOS 26.7.3 装机、Recovery 联网、黑屏设置向导、HP ESP 选单套娃 9 大踩坑全记录 | @xiaoyizpast |
+| [`DUALBOOT-TIMEZONE.md`](DUALBOOT-TIMEZONE.md) | Windows + macOS 双系统时间差 8 小时与国内 NTP 对时修复手册 | @xiaoyizpast |
 | [`DISPLAY-SMOOTHNESS-240HZ.md`](DISPLAY-SMOOTHNESS-240HZ.md) | 系统动画掉帧、240Hz 真高刷 HiDPI、Dock/台前调度流畅度与 Electron 闪烁排障实战指南 | @xiaoyizpast |
 | [`网卡驱动-连续互通.md`](网卡驱动-连续互通.md) | MT7925 网卡驱动与苹果连续互通架构详解 | @Game-5040 |
 | [`连续互通-AWDL改动记录.md`](连续互通-AWDL改动记录.md) | AWDL PR #17 集成、补丁与构建改动记录 | @Game-5040 |

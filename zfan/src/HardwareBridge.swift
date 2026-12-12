@@ -41,11 +41,83 @@ struct ECPLState: Equatable {
     var isUnlimited: Bool { ospl == 0xFE || ospt == 0xFE }
 }
 
+struct GPUIdentity: Equatable {
+    var detected: Bool = false
+    var vendorId: UInt16 = 0
+    var deviceId: UInt16 = 0
+    var subsysVendorId: UInt16 = 0
+    var subsysId: UInt16 = 0
+    var fullName: String = "NVIDIA GeForce RTX"
+    var shortName: String = "NVIDIA GPU"
+    var chip: String = "Blackwell"
+    var generation: String = "Blackwell"
+    var vramTotalMB: Double = 8192.0
+    var tgpRange: String = "45–115W"
+    var maxTgpWatts: Int = 115
+    var thermalBiasC: Double = 0.0   // Proactive GPU-temp bias for higher-TGP tiers (5070 Ti / 5080)
+    var boardId: String = "8F06"
+
+    var pciIdString: String {
+        guard vendorId != 0 && deviceId != 0 else { return "unknown" }
+        return String(format: "%04X:%04X", vendorId, deviceId)
+    }
+
+    var subsysString: String {
+        guard subsysVendorId != 0 && subsysId != 0 else { return boardId }
+        return String(format: "%04X:%04X", subsysVendorId, subsysId)
+    }
+
+    var vramTotalGBString: String {
+        let gb = (vramTotalMB / 1024.0).rounded()
+        return gb >= 1 ? "\(Int(gb))GB" : "--"
+    }
+
+    struct Spec {
+        let fullName: String
+        let shortName: String
+        let chip: String
+        let defaultVramMB: Double
+        let tgpRange: String
+        let maxTgpWatts: Int
+        let thermalBiasC: Double
+    }
+
+    // Official NVIDIA Blackwell GeForce RTX 50-Series Laptop GPU PCI Device ID table (Vendor 0x10DE)
+    static let knownBlackwellMobile: [UInt16: Spec] = [
+        // RTX 5060 Laptop (GB206, 3328 CUDA, 8 GB GDDR7 128-bit, 45-100W base / up to 115W DB)
+        0x2D19: Spec(fullName: "NVIDIA GeForce RTX 5060 Laptop GPU", shortName: "RTX 5060", chip: "GB206", defaultVramMB: 8192, tgpRange: "45–115W", maxTgpWatts: 115, thermalBiasC: 0),
+        0x2D59: Spec(fullName: "NVIDIA GeForce RTX 5060 Laptop GPU", shortName: "RTX 5060", chip: "GB206", defaultVramMB: 8192, tgpRange: "45–115W", maxTgpWatts: 115, thermalBiasC: 0),
+        // RTX 5070 Laptop (GB206, 4608 CUDA, 8 GB / 12 GB GDDR7 128-bit, 50-100W base / up to 115W DB)
+        0x2D18: Spec(fullName: "NVIDIA GeForce RTX 5070 Laptop GPU", shortName: "RTX 5070", chip: "GB206", defaultVramMB: 8192, tgpRange: "50–115W", maxTgpWatts: 115, thermalBiasC: 2),
+        0x2D58: Spec(fullName: "NVIDIA GeForce RTX 5070 Laptop GPU", shortName: "RTX 5070", chip: "GB206", defaultVramMB: 8192, tgpRange: "50–115W", maxTgpWatts: 115, thermalBiasC: 2),
+        // RTX 5070 Ti Laptop (GB205, 5888 CUDA, 12 GB GDDR7 192-bit, 60-115W base / up to 140W DB)
+        0x2F18: Spec(fullName: "NVIDIA GeForce RTX 5070 Ti Laptop GPU", shortName: "RTX 5070 Ti", chip: "GB205", defaultVramMB: 12288, tgpRange: "60–140W", maxTgpWatts: 140, thermalBiasC: 4),
+        0x2F58: Spec(fullName: "NVIDIA GeForce RTX 5070 Ti Laptop GPU", shortName: "RTX 5070 Ti", chip: "GB205", defaultVramMB: 12288, tgpRange: "60–140W", maxTgpWatts: 140, thermalBiasC: 4),
+        // RTX 5080 Laptop (GB203, 7680 CUDA, 16 GB GDDR7 256-bit, 80-150W base / up to 175W DB)
+        0x2C19: Spec(fullName: "NVIDIA GeForce RTX 5080 Laptop GPU", shortName: "RTX 5080", chip: "GB203", defaultVramMB: 16384, tgpRange: "80–175W", maxTgpWatts: 175, thermalBiasC: 6),
+        0x2C59: Spec(fullName: "NVIDIA GeForce RTX 5080 Laptop GPU", shortName: "RTX 5080", chip: "GB203", defaultVramMB: 16384, tgpRange: "80–175W", maxTgpWatts: 175, thermalBiasC: 6),
+        // RTX 5090 Laptop (GB203, 10496 CUDA, 24 GB GDDR7 256-bit, 95-175W)
+        0x2C18: Spec(fullName: "NVIDIA GeForce RTX 5090 Laptop GPU", shortName: "RTX 5090", chip: "GB203", defaultVramMB: 24576, tgpRange: "95–175W", maxTgpWatts: 175, thermalBiasC: 6),
+        0x2C58: Spec(fullName: "NVIDIA GeForce RTX 5090 Laptop GPU", shortName: "RTX 5090", chip: "GB203", defaultVramMB: 24576, tgpRange: "95–175W", maxTgpWatts: 175, thermalBiasC: 6),
+    ]
+
+    static func specFromModelString(_ model: String) -> Spec? {
+        let up = model.uppercased()
+        if up.contains("5090") { return knownBlackwellMobile[0x2C18] }
+        if up.contains("5080") { return knownBlackwellMobile[0x2C19] }
+        if up.contains("5070 TI") || up.contains("5070TI") { return knownBlackwellMobile[0x2F18] }
+        if up.contains("5070") { return knownBlackwellMobile[0x2D18] }
+        if up.contains("5060") { return knownBlackwellMobile[0x2D19] }
+        return nil
+    }
+}
+
 struct TelemetrySnapshot: Equatable {
     var fan1 = 0
     var fan2 = 0
     var cpuTemp = 0
     var gpuTemp = 0
+    var gpuTempSource = "EC"
     var fanManual = false
     var ecOK = false
 
@@ -55,6 +127,8 @@ struct TelemetrySnapshot: Equatable {
     var vramTotalMB = 8192.0
     var gpuUtil = 0
     var load1 = 0.0
+    var gpuInfo = GPUIdentity()
+    var cpuShortName = "9955HX"
 
     // Live NVRM Blackwell GPU Clocks & P-State
     var nvrmOK = false
@@ -121,8 +195,155 @@ final class HardwareBridge {
     private let nvrm = NVRMTelemetry()
     private var lastValidCpuMHz: Double = 0.0
     private var zeroCpuFreqStreak: Int = 0
+    private var cachedGPUInfo: GPUIdentity? = nil
+    private lazy var cachedCPUShortName: String = {
+        let brand = readSysctl("machdep.cpu.brand_string") ?? ""
+        if brand.localizedCaseInsensitiveContains("9955HX3D") { return "9955HX3D" }
+        if brand.localizedCaseInsensitiveContains("9955HX") { return "9955HX" }
+        if brand.localizedCaseInsensitiveContains("9850HX") { return "9850HX" }
+        if brand.localizedCaseInsensitiveContains("8945HX") { return "8945HX" }
+        if brand.localizedCaseInsensitiveContains("Ryzen") {
+            let tokens = brand.split(separator: " ").map(String.init)
+            if let model = tokens.first(where: { $0.contains("HX") || $0.contains("HS") || $0.contains("AI") }) {
+                return model
+            }
+        }
+        return "Ryzen"
+    }()
 
     private init() {}
+
+    func detectGPUIdentity(forceRefresh: Bool = false) -> GPUIdentity {
+        if !forceRefresh, let cached = cachedGPUInfo, cached.detected {
+            return cached
+        }
+        var info = GPUIdentity()
+        var iter: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOPCIDevice"), &iter) == KERN_SUCCESS else {
+            return info
+        }
+        defer { IOObjectRelease(iter) }
+
+        var bestScore = -1
+        var entry = IOIteratorNext(iter)
+        while entry != 0 {
+            defer {
+                IOObjectRelease(entry)
+                entry = IOIteratorNext(iter)
+            }
+            var propsRef: Unmanaged<CFMutableDictionary>?
+            guard IORegistryEntryCreateCFProperties(entry, &propsRef, kCFAllocatorDefault, 0) == KERN_SUCCESS,
+                  let dict = propsRef?.takeRetainedValue() as? [String: Any] else { continue }
+
+            let vendor = readLE16(dict["vendor-id"])
+            let classCode = readLE32(dict["class-code"])
+            let isDisplay = ((classCode >> 16) & 0xFF) == 0x03
+            guard vendor == 0x10DE && isDisplay else { continue }
+
+            let nvrmClaimed = (dict["nvrm-claimed"] as? Bool) == true
+            let devId = readLE16(dict["device-id"])
+            let subVen = readLE16(dict["subsystem-vendor-id"])
+            let subId = readLE16(dict["subsystem-id"])
+            let score = (nvrmClaimed ? 100 : 10) + (GPUIdentity.knownBlackwellMobile[devId] != nil ? 20 : 0)
+            guard score > bestScore else { continue }
+            bestScore = score
+
+            var cand = GPUIdentity()
+            cand.detected = true
+            cand.vendorId = vendor
+            cand.deviceId = devId
+            cand.subsysVendorId = subVen
+            cand.subsysId = subId
+            if subId != 0 {
+                cand.boardId = String(format: "%04X", subId)
+            }
+
+            let rawModel = readStringOrData(dict["model"])
+            let spec = GPUIdentity.knownBlackwellMobile[devId] ?? rawModel.flatMap(GPUIdentity.specFromModelString)
+
+            if let spec = spec {
+                cand.fullName = rawModel?.isEmpty == false ? rawModel! : spec.fullName
+                cand.shortName = spec.shortName
+                cand.chip = spec.chip
+                cand.vramTotalMB = spec.defaultVramMB
+                cand.tgpRange = spec.tgpRange
+                cand.maxTgpWatts = spec.maxTgpWatts
+                cand.thermalBiasC = spec.thermalBiasC
+            } else if let m = rawModel, !m.isEmpty {
+                cand.fullName = m
+                cand.shortName = m
+                    .replacingOccurrences(of: "NVIDIA GeForce ", with: "")
+                    .replacingOccurrences(of: " Laptop GPU", with: "")
+            }
+
+            if let prof = dict["nvrm-gpu-profile"] as? [String: Any] {
+                if let chip = prof["chip"] as? String, !chip.isEmpty { cand.chip = chip }
+                if let gen = prof["generation"] as? String, !gen.isEmpty { cand.generation = gen }
+                if let bar1 = prof["bar1-mb"] as? NSNumber, bar1.doubleValue >= 2048 {
+                    cand.vramTotalMB = bar1.doubleValue
+                } else if let vm = prof["vram-mb"] as? NSNumber, vm.doubleValue >= 2048 {
+                    cand.vramTotalMB = vm.doubleValue
+                }
+            }
+            if let totalMB = dict["VRAM,totalMB"] as? NSNumber, totalMB.doubleValue >= 1024 {
+                // Round near-nominal reported VRAM (e.g. 8151 MB -> 8192 MB, 12224 MB -> 12288 MB, 16300 MB -> 16384 MB)
+                let roundedGB = (totalMB.doubleValue / 1024.0).rounded()
+                cand.vramTotalMB = (roundedGB >= 4) ? (roundedGB * 1024.0) : totalMB.doubleValue
+            } else if let totalBytes = dict["VRAM,totalsize"] as? NSNumber, totalBytes.doubleValue >= 1_073_741_824 {
+                let roundedGB = (totalBytes.doubleValue / 1_073_741_824.0).rounded()
+                cand.vramTotalMB = roundedGB * 1024.0
+            }
+
+            info = cand
+        }
+
+        if info.detected {
+            cachedGPUInfo = info
+            ZfanLogger.shared.info("GPU", "Detected \(info.fullName) [\(info.pciIdString), \(info.chip), \(info.vramTotalGBString), TGP \(info.tgpRange), board \(info.subsysString)]")
+        }
+        return info
+    }
+
+    private func readLE16(_ anyVal: Any?) -> UInt16 {
+        if let d = anyVal as? Data, d.count >= 2 {
+            return UInt16(d[0]) | (UInt16(d[1]) << 8)
+        }
+        if let n = anyVal as? NSNumber {
+            return UInt16(truncatingIfNeeded: n.uint32Value)
+        }
+        return 0
+    }
+
+    private func readLE32(_ anyVal: Any?) -> UInt32 {
+        if let d = anyVal as? Data, d.count >= 4 {
+            return UInt32(d[0]) | (UInt32(d[1]) << 8) | (UInt32(d[2]) << 16) | (UInt32(d[3]) << 24)
+        }
+        if let n = anyVal as? NSNumber {
+            return n.uint32Value
+        }
+        return 0
+    }
+
+    private func readStringOrData(_ anyVal: Any?) -> String? {
+        if let s = anyVal as? String { return s.trimmingCharacters(in: .controlCharacters.union(.whitespaces)) }
+        if let d = anyVal as? Data {
+            let trimmed = d.prefix { $0 != 0 }
+            return String(data: trimmed, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return nil
+    }
+
+    private func readGPUTempFallback() -> Int {
+        let svc = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("GPUTemp"))
+        guard svc != 0 else { return 0 }
+        defer { IOObjectRelease(svc) }
+        var props: Unmanaged<CFMutableDictionary>?
+        guard IORegistryEntryCreateCFProperties(svc, &props, kCFAllocatorDefault, 0) == KERN_SUCCESS,
+              let dict = props?.takeRetainedValue() as? [String: Any],
+              let centi = dict["Temperature"] as? NSNumber else { return 0 }
+        let deg = Int((centi.doubleValue / 100.0).rounded())
+        return (deg > 0 && deg < 130) ? deg : 0
+    }
 
     // MARK: Sysctl Primitives
 
@@ -156,6 +377,10 @@ final class HardwareBridge {
     private func sampleSync(includeSlowMetrics: Bool) -> TelemetrySnapshot {
         var s = TelemetrySnapshot()
         s.timestamp = Date()
+        let gpuInfo = detectGPUIdentity()
+        s.gpuInfo = gpuInfo
+        s.vramTotalMB = gpuInfo.vramTotalMB
+        s.cpuShortName = cachedCPUShortName
 
         // 1. EC fan & temps
         if let raw = readSysctl("kern.ecfan") {
@@ -173,6 +398,14 @@ final class HardwareBridge {
                 case "manual": s.fanManual = (val == 1)
                 default: break
                 }
+            }
+        }
+        // Fallback to GPUTemp.kext IORegistry sensor if EC GPU temp (0xB7) returns 0
+        if s.gpuTemp <= 0 {
+            let fallbackT = readGPUTempFallback()
+            if fallbackT > 0 {
+                s.gpuTemp = fallbackT
+                s.gpuTempSource = "GPUTemp"
             }
         }
 
@@ -681,14 +914,35 @@ final class HardwareBridge {
             hint: envOK ? nil : (appInApplications ? "可在设置中勾选「登录自启」；可选运行 setup.sh 安装 CLI 与开机守护" : "建议将 Zfan.app 拖入「应用程序 (/Applications)」目录运行")
         ))
 
-        // 9. NVRM GPU Clock & P-State Telemetry
+        // 9. GPU Model Auto-Detection (RTX 5060 / 5070 / 5070 Ti / 5080 / 5090 Laptop)
+        let gpuInfo = detectGPUIdentity(forceRefresh: true)
+        if gpuInfo.detected {
+            let supported = GPUIdentity.knownBlackwellMobile[gpuInfo.deviceId] != nil
+            items.append(SelfCheckItem(
+                id: "gpu_model",
+                title: "GPU 型号与显存自动识别",
+                status: supported ? .pass : .warn,
+                detail: "\(gpuInfo.fullName) · PCI \(gpuInfo.pciIdString) · \(gpuInfo.chip) · \(gpuInfo.vramTotalGBString) · TGP \(gpuInfo.tgpRange) · 主板 \(gpuInfo.subsysString)",
+                hint: supported ? nil : "检测到非预设 Blackwell PCI ID，已按 IORegistry 属性自动兼容"
+            ))
+        } else {
+            items.append(SelfCheckItem(
+                id: "gpu_model",
+                title: "GPU 型号与显存自动识别",
+                status: .warn,
+                detail: "未检测到 NVIDIA 独立显卡 PCI 设备",
+                hint: "请确认 BIOS 已设为独显直连（Discrete）并已加载 NullMoth 驱动"
+            ))
+        }
+
+        // 10. NVRM GPU Clock & P-State Telemetry
         let gpuSample = nvrm.sample()
         if gpuSample.available {
             items.append(SelfCheckItem(
                 id: "nvrm_clk",
                 title: "GPU 实时频率与 P-State (NVRM)",
                 status: .pass,
-                detail: "核心 \(gpuSample.coreMHz) MHz · 显存 \(gpuSample.memMHz) MHz · 档位 \(gpuSample.pstateLabel)",
+                detail: "\(gpuInfo.shortName) · 核心 \(gpuSample.coreMHz) MHz · 显存 \(gpuSample.memMHz) MHz · 档位 \(gpuSample.pstateLabel)",
                 hint: nil
             ))
         } else {
@@ -701,7 +955,7 @@ final class HardwareBridge {
             ))
         }
 
-        // 10. NullMoth GPU Boost (optional)
+        // 11. NullMoth GPU Boost (optional)
         let (gbAvail, gbOn) = readGPUBoostStatus()
         let hasBoostHelper = fm.isExecutableFile(atPath: "/usr/local/bin/zfan-gpuboost")
         if gbAvail {
@@ -721,9 +975,11 @@ final class HardwareBridge {
         queue.async { [weak self] in
             guard let self = self else { return }
             let checks = self.runSelfCheckSync()
-            var report = "Zfan 3.0.0 Diagnostics Report\n"
+            let gpuInfo = self.detectGPUIdentity()
+            var report = "Zfan 3.2.0 Diagnostics Report\n"
             report += "Date: \(Date())\n"
             report += "CPU: \(self.readSysctl("machdep.cpu.brand_string") ?? "(unknown)")\n"
+            report += "GPU: \(gpuInfo.fullName) [PCI \(gpuInfo.pciIdString), \(gpuInfo.chip), \(gpuInfo.vramTotalGBString), TGP \(gpuInfo.tgpRange), Subsys \(gpuInfo.subsysString)]\n"
             report += "OS: macOS \(ProcessInfo.processInfo.operatingSystemVersionString)\n"
             report += "\n=== Self-Check Summary ===\n"
             for item in checks {

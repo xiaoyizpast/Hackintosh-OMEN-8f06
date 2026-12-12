@@ -151,6 +151,34 @@ final class ZfanStore: ObservableObject {
         CurvePoint(id: 3, temp: 90, speed: 90),
     ]
 
+    /// GPU-tier-aware default fan curve (higher-TGP RTX 5070 Ti 140W / RTX 5080 175W ramp earlier to protect VRAM/VRM)
+    static func defaultCurve(for gpu: GPUIdentity) -> [CurvePoint] {
+        if gpu.maxTgpWatts >= 170 {
+            // RTX 5080 / 5090 Laptop (up to 175W TGP)
+            return [
+                CurvePoint(id: 0, temp: 42, speed: 42),
+                CurvePoint(id: 1, temp: 60, speed: 62),
+                CurvePoint(id: 2, temp: 72, speed: 82),
+                CurvePoint(id: 3, temp: 84, speed: 90),
+            ]
+        } else if gpu.maxTgpWatts >= 135 {
+            // RTX 5070 Ti Laptop (up to 140W TGP)
+            return [
+                CurvePoint(id: 0, temp: 44, speed: 40),
+                CurvePoint(id: 1, temp: 62, speed: 58),
+                CurvePoint(id: 2, temp: 74, speed: 80),
+                CurvePoint(id: 3, temp: 86, speed: 90),
+            ]
+        }
+        return defaultCurve
+    }
+
+    var effectiveThermalTemp: Double {
+        let cpuT = Double(snap.cpuTemp)
+        let gpuWeighted = snap.gpuTemp > 0 ? (Double(snap.gpuTemp) + snap.gpuInfo.thermalBiasC) : 0.0
+        return max(cpuT, gpuWeighted)
+    }
+
     var onStatusBarUpdate: ((String) -> Void)?
     var onAppearanceChange: ((AppAppearance) -> Void)?
     var onDockPolicyChange: ((Bool) -> Void)?
@@ -181,7 +209,7 @@ final class ZfanStore: ObservableObject {
                 self?.recentLogs = entries
             }
         }
-        ZfanLogger.shared.info("App", "Zfan 3.1.1 initialized (PID \(ProcessInfo.processInfo.processIdentifier))")
+        ZfanLogger.shared.info("App", "Zfan 3.2.0 initialized (PID \(ProcessInfo.processInfo.processIdentifier))")
     }
 
     // MARK: Computed Helpers
@@ -251,6 +279,9 @@ final class ZfanStore: ObservableObject {
                         self.powerUnlimited = false
                         self.powerLimitWatts = Double(min(max(s.ecpl.ospt, 15), 85))
                     }
+                }
+                if self.defaults.array(forKey: "curve") == nil {
+                    self.curvePoints = Self.defaultCurve(for: s.gpuInfo)
                 }
                 self.defaults.set(true, forKey: "zfan3_initialized")
                 self.detectActiveMode()
@@ -352,13 +383,14 @@ final class ZfanStore: ObservableObject {
             ))
         }
 
-        // Apply custom fan curve if enabled
+        // Apply custom fan curve if enabled (dual-sensor CPU + GPU with TGP-tier thermal bias)
         if fanMode == .curve, s.ecOK {
-            var target = evaluateCurve(temp: Double(s.cpuTemp))
-            if s.cpuTemp >= 95 { target = 90 }
+            let effTemp = effectiveThermalTemp
+            var target = evaluateCurve(temp: effTemp)
+            if s.cpuTemp >= 95 || s.gpuTemp >= 86 { target = 90 }
             if lastAppliedCurvePct < 0 || abs(target - lastAppliedCurvePct) >= 3 {
                 lastAppliedCurvePct = target
-                ZfanLogger.shared.info("Curve", "CPU=\(s.cpuTemp)°C -> target fan \(target)%")
+                ZfanLogger.shared.info("Curve", "CPU=\(s.cpuTemp)°C GPU=\(s.gpuTemp)°C (eff=\(Int(effTemp.rounded()))°C, \(s.gpuInfo.shortName)) -> target fan \(target)%")
                 HardwareBridge.shared.setFanAsync("\(target)")
             }
         }
@@ -541,11 +573,11 @@ final class ZfanStore: ObservableObject {
     }
 
     func resetDefaultCurve() {
-        curvePoints = Self.defaultCurve
+        curvePoints = Self.defaultCurve(for: snap.gpuInfo)
         lastAppliedCurvePct = -1
         savePreferences()
         if fanMode == .curve { applyFanToHardware() }
-        showToast("已恢复默认温控曲线")
+        showToast("已恢复 \(snap.gpuInfo.shortName) 推荐温控曲线")
     }
 
     func evaluateCurve(temp: Double) -> Int {
@@ -665,7 +697,7 @@ final class ZfanStore: ObservableObject {
             runSelfCheck()
             return
         }
-        var lines = ["Zfan 3.1.0 环境自检报告 (\(ZfanLogger.lineTimeFormatter.string(from: Date())))"]
+        var lines = ["Zfan 3.2.0 环境自检报告 (\(ZfanLogger.lineTimeFormatter.string(from: Date())))"]
         for it in selfCheckItems {
             let icon = it.status == .pass ? "✅" : (it.status == .warn ? "⚠️" : "❌")
             lines.append("\(icon) \(it.title)：\(it.detail)")
@@ -790,7 +822,7 @@ final class ZfanStore: ObservableObject {
         case .curve:
             lastAppliedCurvePct = -1
             if snap.ecOK {
-                let target = evaluateCurve(temp: Double(snap.cpuTemp))
+                let target = evaluateCurve(temp: effectiveThermalTemp)
                 lastAppliedCurvePct = target
                 HardwareBridge.shared.setFanAsync("\(target)")
             }

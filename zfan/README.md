@@ -2,9 +2,9 @@
 
 <a id="english"></a>
 
-# Zfan 3.1.1 — Fan, Frequency Cap, Power Limit, GPU Boost & Telemetry Control for HP OMEN 16 (8F06)
+# Zfan 3.2.0 — Fan, Frequency Cap, Power Limit, GPU Boost & Telemetry Control for HP OMEN 16 (8F06)
 
-**Complete G-Helper-style SwiftUI control center + `ECFanPMIO.kext` (0.2) for HP OMEN 16 (`103c:8f06`, Ryzen 9 9955HX + RTX 5060 / 5070).**
+**Complete G-Helper-style SwiftUI control center + `ECFanPMIO.kext` (0.2) for HP OMEN 16 (`103c:8f06`, Ryzen 9 9955HX + auto-detected RTX 5060 / 5070 / 5070 Ti / 5080 / 5090 Laptop).**
 
 | Item | Specification |
 |---|---|
@@ -18,8 +18,12 @@
 | **GPU Boost Auto-Switch** | Built-in quick toggle & AC/Battery auto-switch for NullMoth `nvmtl-boost` (fixes 240Hz Stage Manager animation drops) |
 | Author & License | `@xiaoyizpast` · MIT License |
 
-## Highlights (3.0.0 → 3.1.1)
+## Highlights (3.0.0 → 3.2.0)
 
+- **3.2.0 (2026-12-12)**:
+  - **Automatic NVIDIA Blackwell Laptop GPU Detection**: Reads live PCI `device-id`, `subsystem-id`, `model`, `VRAM,totalMB`, and `nvrm-gpu-profile` directly from IORegistry — automatically adapts UI labels, real total VRAM (`8 GB / 12 GB / 16 GB / 24 GB`), and diagnostics for **RTX 5060 (`0x2D19`/`0x2D59`, GB206, 45–115W)**, **RTX 5070 (`0x2D18`/`0x2D58`, GB206, 50–115W)**, **RTX 5070 Ti (`0x2F18`/`0x2F58`, GB205, 60–140W)**, **RTX 5080 (`0x2C19`/`0x2C59`, GB203, 80–175W)**, and **RTX 5090 (`0x2C18`/`0x2C58`, GB203, 95–175W)**.
+  - **GPU-Tier-Aware Dual-Sensor Fan Curve & Temperature Fallback**: Fan curve now tracks `max(CPU, GPU + tierBias)` with GPU-tier recommended default curves for higher-TGP RTX 5070 Ti (140W) / RTX 5080 (175W) models, and falls back to `GPUTemp.kext` IORegistry `Temperature` whenever EC `0xB7` reports `0`.
+  - **Self-Check Upgrade**: Added a dedicated GPU Model & VRAM auto-detection check item.
 - **3.1.1 (2026-12-12)**: Reduced background idle CPU usage from ~21% down to **0.0%** by skipping slow kernel `IODelay` MSR (`kern.cpufreq` / `kern.cpupower`) and NVRM telemetry polls whenever the popover panel is closed.
 - **3.1.0 (2026-12-11)**:
   - Added `NVRMTelemetry.swift` — rootless live **RTX 50 GPU Core/Memory clocks & P-State** directly from NullMoth `NVRM`.
@@ -29,7 +33,7 @@
 
 ## Quick Install
 
-Download **`Zfan-3.1.1-macos.dmg`** from [Releases](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06/releases), or build & install from source:
+Download **`Zfan-3.2.0-macos.dmg`** from [Releases](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06/releases), or build & install from source:
 
 ```bash
 bash zfan/build.sh --dmg
@@ -66,7 +70,7 @@ amd-epp status / value 255 / cpb off
 # Zfan —— HP HyperX OMEN PRO 16（8F06）风扇 / 频率 / 功耗墙控制
 
 
-**风扇控制 + CPU 精确频率上限（CPPC）+ CPU 功耗墙（EC `0x37/0x38`）+ GPU 实时频率/P-State + 电池整机功耗，已升级至 3.1.1（`ECFanPMIO` 0.2）。**
+**风扇控制 + CPU 精确频率上限（CPPC）+ CPU 功耗墙（EC `0x37/0x38`）+ 自动识别 RTX 5060/5070/5070 Ti/5080 实时频率/P-State + 电池整机功耗，已升级至 3.2.0（`ECFanPMIO` 0.2）。**
 
 > ✅ **已更新（macOS 26.7.3 实机编译与验证通过）**：仓库内 `zfan/kext/ECFanPMIO.kext` 已更新为 **`0.2`** 预编译二进制（已通过 `_kmod_info` 校验，macOS 26.7.3 实测 `kern.cppc` 与 `kern.ecpl` 全部生效）。如需从源码重新编译 `Zfan.app` 或修改代码，可运行 `bash zfan/build.sh` 后再执行 `sudo bash zfan/setup.sh`。
 
@@ -80,6 +84,20 @@ amd-epp status / value 255 / cpb off
 | 转速 / 温度 | EC `0xB0–0xB3` / `0x57` / `0xB7` |
 | CPU 功耗 / 频率 | RAPL (`0xC0010299/B`) / APERF-MPERF (`0xE7/E8`) |
 | 作者 | xiaoyizpast · MIT |
+
+## 3.2.0 更新（2026-12-12）
+
+- **全系 RTX 50 移动版 GPU 自动识别与适配（无需手动切换）**：
+  - 启动时直接读取 IORegistry PCI `device-id`、`subsystem-id`、`model`、`VRAM,totalMB` 与 NullMoth `nvrm-gpu-profile`，自动适配 UI 标题、真实显存总容量（`8G / 12G / 16G / 24G`）、主板 ID、自检报告与诊断信息：
+    - **RTX 5060 Laptop**（`10DE:2D19` / `2D59`，`GB206`，8 GB GDDR7，官方 TGP 45–115 W）
+    - **RTX 5070 Laptop**（`10DE:2D18` / `2D58`，`GB206`，8 / 12 GB GDDR7 动态识别，官方 TGP 50–115 W）
+    - **RTX 5070 Ti Laptop**（`10DE:2F18` / `2F58`，`GB205`，12 GB GDDR7，官方 TGP 60–140 W）
+    - **RTX 5080 Laptop**（`10DE:2C19` / `2C59`，`GB203`，16 GB GDDR7，官方 TGP 80–175 W）
+    - **RTX 5090 Laptop**（`10DE:2C18` / `2C58`，`GB203`，24 GB GDDR7，官方 TGP 95–175 W）
+- **高 TGP 机型双传感器温控曲线 & GPU 温度回退**：
+  - 温控曲线升级为 **CPU + GPU 双传感器联合驱动**（针对 140W 的 5070 Ti 与 175W 的 5080 内置更积极的推荐默认曲线与 GPU 温度偏置，避免高负载下 GPU 过热而风扇滞后；达到 CPU ≥ 95°C 或 GPU ≥ 86°C 自动拉至 90% 保护）
+  - 当 EC `0xB7` 返回 `0` 时，自动回退读取 `GPUTemp.kext` 发布的 IORegistry `Temperature` 温度传感器
+- **环境自检新增「GPU 型号与显存自动识别」检测项**。
 
 ## 3.1.1 更新（2026-12-12）
 

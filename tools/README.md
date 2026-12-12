@@ -23,6 +23,10 @@ This directory collects utility scripts and native tools maintained by **@xiaoyi
 | [`wifi/`](wifi/) | MT7925 CLI join (`wifi-join.sh`) & hotspot diagnostics (`wifi-hotspot-debug.sh`) | @Game-5040 |
 | [`wifimenu/`](wifimenu/) | Archived menu bar Wi-Fi client source (macOS 26.0 fallback) | @xiaoyizpast |
 | [`kexts.json`](kexts.json) | Single-source cross-platform kext manifest for all installers | @xiaoyizpast |
+| [`windows/fix-windows-utc-time.ps1`](windows/fix-windows-utc-time.ps1) | Fix Windows + macOS dual-boot 8-hour clock drift (`RealTimeIsUniversal=1` + China NTP) | @xiaoyizpast |
+| [`windows/revert-windows-local-time.ps1`](windows/revert-windows-local-time.ps1) | Revert Windows RTC back to default Local Time | @xiaoyizpast |
+| [`windows/toggle-usb-esp.ps1`](windows/toggle-usb-esp.ps1) | Safely mount / restore removable USB hidden GPT ESP on Windows 10/11 (avoids VDS error) | @xiaoyizpast |
+| [`windows/grab-oc-logs.ps1`](windows/grab-oc-logs.ps1) | Extract `opencore-*.txt` / `panic-*.txt` logs from hidden USB ESP | @xiaoyizpast |
 | [`windows/get-efi.ps1`](windows/get-efi.ps1) | **[Deprecated]** Replaced by `installer/windows/安装与制作EFI（双击运行）.bat` | @xiaoyizpast |
 | [`macos/get-efi.sh`](macos/get-efi.sh) | **[Deprecated]** Replaced by `installer/macos/一键部署与系统完善（双击运行）.command` | @xiaoyizpast |
 
@@ -51,5 +55,9 @@ This directory collects utility scripts and native tools maintained by **@xiaoyi
 | [`wifi/`](wifi/) | MT7925 命令行按 SSID 连接（`wifi-join.sh`）与热点排障（`wifi-hotspot-debug.sh`） | @Game-5040 |
 | [`wifimenu/`](wifimenu/) | 非原生前端备选菜单栏 Wi-Fi App 源码 | @xiaoyizpast |
 | [`kexts.json`](kexts.json) | 全平台统一驱动清单（Windows / macOS 安装向导单一数据源） | @xiaoyizpast |
+| [`windows/fix-windows-utc-time.ps1`](windows/fix-windows-utc-time.ps1) | 一键修复 Windows + macOS 双系统 8 小时时间差（`RealTimeIsUniversal=1` + 国内 NTP） | @xiaoyizpast |
+| [`windows/revert-windows-local-time.ps1`](windows/revert-windows-local-time.ps1) | 回滚 Windows 硬件时钟为默认本地时间模式 | @xiaoyizpast |
+| [`windows/toggle-usb-esp.ps1`](windows/toggle-usb-esp.ps1) | 安全挂载 / 还原 Win10/11 下可移动 U 盘隐藏 GPT ESP（避开 VDS 报错） | @xiaoyizpast |
+| [`windows/grab-oc-logs.ps1`](windows/grab-oc-logs.ps1) | 从隐藏 U 盘 ESP 提取 `opencore-*.txt` / `panic-*.txt` 排障日志 | @xiaoyizpast |
 | [`windows/get-efi.ps1`](windows/get-efi.ps1) | **[已弃用 / Deprecated]** 请改用 `installer/windows/安装与制作EFI（双击运行）.bat` | @xiaoyizpast |
 | [`macos/get-efi.sh`](macos/get-efi.sh) | **[已弃用 / Deprecated]** 请改用 `installer/macos/一键部署与系统完善（双击运行）.command` | @xiaoyizpast |
