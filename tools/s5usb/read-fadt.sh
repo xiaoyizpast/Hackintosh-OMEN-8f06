@@ -30,7 +30,7 @@ if len(b) >= 0x74:
 PY
 
 if [ -f "$ESP/acpi/DSDT" ]; then
-  IASL=/Users/shang/Documents/deepseek-harness/default-workspace/acpica/acpica-unix-20260930/generate/unix/bin/iasl
+  IASL="${IASL:-$(command -v iasl 2>/dev/null || true)}"
   cp -f "$ESP/acpi/DSDT" /tmp/DSDT_linux.aml
   "$IASL" -d /tmp/DSDT_linux.aml -p /tmp/DSDT_linux >/dev/null 2>&1 || true
   echo "=== _S5 / GPE related names ==="

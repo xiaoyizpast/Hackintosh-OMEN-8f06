@@ -98,6 +98,9 @@ final class ZfanStore: ObservableObject {
     @Published var gpuTempHistory: [Double] = []
     @Published var fanRpmHistory: [Double] = []
     @Published var cpuPowerHistory: [Double] = []
+    @Published var cpuFreqHistory: [Double] = []
+    @Published var gpuClockHistory: [Double] = []
+    @Published var systemPowerHistory: [Double] = []
 
     // Controls (bound to smooth sliders & mode cards)
     @Published var activeMode: PerformanceMode = .office
@@ -139,6 +142,7 @@ final class ZfanStore: ObservableObject {
     // UI transient state
     @Published var statusToast: String? = nil
     @Published var isPinnedWindow: Bool = false
+    var isPanelVisible: Bool = false
 
     static let defaultCurve: [CurvePoint] = [
         CurvePoint(id: 0, temp: 45, speed: 38),
@@ -177,7 +181,7 @@ final class ZfanStore: ObservableObject {
                 self?.recentLogs = entries
             }
         }
-        ZfanLogger.shared.info("App", "Zfan 3.0.1 initialized (PID \(ProcessInfo.processInfo.processIdentifier))")
+        ZfanLogger.shared.info("App", "Zfan 3.1.1 initialized (PID \(ProcessInfo.processInfo.processIdentifier))")
     }
 
     // MARK: Computed Helpers
@@ -283,9 +287,30 @@ final class ZfanStore: ObservableObject {
         }
     }
 
-    func pollOnce() {
-        HardwareBridge.shared.sampleAsync(includeSlowMetrics: true) { [weak self] s in
-            self?.handleSnapshot(s)
+    func pollOnce(forceFull: Bool = false) {
+        let needSlow = forceFull || isPanelVisible || isPinnedWindow || sbShowFreq || sbShowPower || (logEnabled && logTelemetry)
+        HardwareBridge.shared.sampleAsync(includeSlowMetrics: needSlow) { [weak self] s in
+            guard let self = self else { return }
+            var merged = s
+            if !needSlow {
+                // Preserve last known detailed metrics while panel is hidden to avoid 150ms kernel IODelay spins
+                merged.cpuMHz = self.snap.cpuMHz
+                merged.cpuWatts = self.snap.cpuWatts
+                merged.gpuUtil = self.snap.gpuUtil
+                merged.vramUsedMB = self.snap.vramUsedMB
+                merged.nvrmOK = self.snap.nvrmOK
+                merged.gpuCoreMHz = self.snap.gpuCoreMHz
+                merged.gpuMemMHz = self.snap.gpuMemMHz
+                merged.gpuPState = self.snap.gpuPState
+            }
+            self.handleSnapshot(merged)
+        }
+    }
+
+    func setPanelVisible(_ visible: Bool) {
+        isPanelVisible = visible
+        if visible {
+            pollOnce(forceFull: true)
         }
     }
 
@@ -303,14 +328,27 @@ final class ZfanStore: ObservableObject {
         if s.cpuWatts > 0 {
             appendHistory(&cpuPowerHistory, s.cpuWatts)
         }
+        if s.cpuMHz > 0 {
+            appendHistory(&cpuFreqHistory, s.cpuMHz)
+        }
+        if s.gpuCoreMHz > 0 {
+            appendHistory(&gpuClockHistory, Double(s.gpuCoreMHz))
+        }
+        if let sysW = s.systemTotalWatts {
+            appendHistory(&systemPowerHistory, sysW)
+        } else if s.cpuWatts > 0 {
+            appendHistory(&systemPowerHistory, s.cpuWatts)
+        }
 
         // Optional periodic telemetry log (every 5 ticks = 10s)
         telemetryTickCount += 1
         if logTelemetry && (telemetryTickCount % 5 == 0) {
+            let sysStr = s.systemTotalWatts.map { String(format: "%.1fW", $0) } ?? "AC"
             ZfanLogger.shared.telemetry(String(
-                format: "CPU=%d°C GPU=%d°C Fan=%d/%dRPM Freq=%.2fGHz Power=%.1fW AC=%@ Bat=%d%%",
-                s.cpuTemp, s.gpuTemp, s.fan1, s.fan2, s.cpuMHz / 1000.0, s.cpuWatts,
-                s.onAC ? "1" : "0", s.batteryPct
+                format: "CPU=%d°C %.2fGHz %.1fW | GPU=%d°C %dMHz(mem %dMHz %@) %d%% | Sys=%@ | Fan=%d/%dRPM Bat=%d%%",
+                s.cpuTemp, s.cpuMHz / 1000.0, s.cpuWatts,
+                s.gpuTemp, s.gpuCoreMHz, s.gpuMemMHz, s.gpuPStateLabel, s.gpuUtil,
+                sysStr, s.fan1, s.fan2, s.batteryPct
             ))
         }
 
@@ -627,7 +665,7 @@ final class ZfanStore: ObservableObject {
             runSelfCheck()
             return
         }
-        var lines = ["Zfan 3.0.1 环境自检报告 (\(ZfanLogger.lineTimeFormatter.string(from: Date())))"]
+        var lines = ["Zfan 3.1.0 环境自检报告 (\(ZfanLogger.lineTimeFormatter.string(from: Date())))"]
         for it in selfCheckItems {
             let icon = it.status == .pass ? "✅" : (it.status == .warn ? "⚠️" : "❌")
             lines.append("\(icon) \(it.title)：\(it.detail)")

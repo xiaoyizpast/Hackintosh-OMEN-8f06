@@ -1,23 +1,219 @@
 {
-  "note": "repo = GitHub owner/name; the script downloads the latest release zip and copies the named .kext out of it.",
-  "minimal": ["Lilu.kext", "VirtualSMC.kext", "WhateverGreen.kext", "NVMeFix.kext", "USBToolBox.kext"],
-  "full": [
-    {"name": "MtkWlanNative.kext", "repo": "watchthelight-labs/WTLMtkWireless"},
-    {"name": "Lilu.kext", "repo": "acidanthera/Lilu"},
-    {"name": "VirtualSMC.kext", "repo": "acidanthera/VirtualSMC"},
-    {"name": "SMCBatteryManager.kext", "repo": "acidanthera/VirtualSMC"},
-    {"name": "SMCLightSensor.kext", "repo": "acidanthera/VirtualSMC"},
-    {"name": "WhateverGreen.kext", "repo": "acidanthera/WhateverGreen"},
-    {"name": "AppleALC.kext", "repo": "acidanthera/AppleALC"},
-    {"name": "NVMeFix.kext", "repo": "acidanthera/NVMeFix"},
-    {"name": "RestrictEvents.kext", "repo": "acidanthera/RestrictEvents"},
-    {"name": "ECEnabler.kext", "repo": "1Revenger1/ECEnabler"},
-    {"name": "USBToolBox.kext", "repo": "USBToolBox/kext"},
-    {"name": "BlueToolFixup.kext", "repo": "acidanthera/BrcmPatchRAM"},
-    {"name": "VoodooI2C.kext", "repo": "VoodooI2C/VoodooI2C"},
-    {"name": "VoodooI2CHID.kext", "repo": "VoodooI2C/VoodooI2C"},
-    {"name": "MtkWlan.kext", "repo": "watchthelight-labs/WTLMtkWireless"},
-    {"name": "MtkBt.kext", "repo": "watchthelight-labs/WTLMtkBluetooth"},
-    {"name": "ACPCapture.kext", "repo": "Game-5040/acp6x-pdm-macos"}
+  "schema": 2,
+  "description": "HP OMEN 16 (8F06) macOS 26.7.3 unified kext manifest — single source of truth for Windows PowerShell and macOS deploy scripts.",
+  "profiles": {
+    "minimal": [
+      "Lilu.kext",
+      "AMFIPass.kext",
+      "AppleMCEReporterDisabler.kext",
+      "VirtualSMC.kext",
+      "WhateverGreen.kext",
+      "NVMeFix.kext",
+      "RestrictEvents.kext",
+      "USBToolBox.kext",
+      "UTBDefault.kext",
+      "RealtekRTL8111.kext",
+      "VoodooPS2Controller.kext"
+    ],
+    "full": [
+      "Lilu.kext",
+      "AMFIPass.kext",
+      "AppleMCEReporterDisabler.kext",
+      "BrightnessKeys.kext",
+      "ECEnabler.kext",
+      "NVMeFix.kext",
+      "RealtekRTL8111.kext",
+      "RestrictEvents.kext",
+      "VirtualSMC.kext",
+      "SMCBatteryManager.kext",
+      "GPUTemp.kext",
+      "USBToolBox.kext",
+      "UTBDefault.kext",
+      "VoodooI2C.kext",
+      "VoodooI2CHID.kext",
+      "VoodooPS2Controller.kext",
+      "WhateverGreen.kext",
+      "WTLWireless.kext",
+      "BlueToolFixup.kext",
+      "LegionBtFix.kext",
+      "BtLeDlFix.kext",
+      "BtRpaFix.kext",
+      "ACPCapture.kext",
+      "S5UsbKill.kext",
+      "ECFanPMIO.kext"
+    ]
+  },
+  "sources": [
+    {
+      "id": "lilu",
+      "label": "Lilu",
+      "type": "github_release",
+      "repo": "acidanthera/Lilu",
+      "kexts": ["Lilu.kext"],
+      "license": "BSD-3-Clause"
+    },
+    {
+      "id": "amfipass",
+      "label": "AMFIPass",
+      "type": "direct_url",
+      "url": "https://raw.githubusercontent.com/dortania/OpenCore-Legacy-Patcher/main/payloads/Kexts/Acidanthera/AMFIPass-v1.4.1-RELEASE.zip",
+      "kexts": ["AMFIPass.kext"],
+      "license": "BSD-3-Clause"
+    },
+    {
+      "id": "applemcerd",
+      "label": "AppleMCEReporterDisabler",
+      "type": "direct_url",
+      "url": "https://github.com/acidanthera/bugtracker/files/3703498/AppleMCEReporterDisabler.kext.zip",
+      "kexts": ["AppleMCEReporterDisabler.kext"],
+      "license": "Public Domain / Acidanthera"
+    },
+    {
+      "id": "virtualsmc",
+      "label": "VirtualSMC + SMCBatteryManager",
+      "type": "github_release",
+      "repo": "acidanthera/VirtualSMC",
+      "kexts": ["VirtualSMC.kext", "SMCBatteryManager.kext"],
+      "license": "BSD-3-Clause"
+    },
+    {
+      "id": "whatevergreen",
+      "label": "WhateverGreen",
+      "type": "github_release",
+      "repo": "acidanthera/WhateverGreen",
+      "kexts": ["WhateverGreen.kext"],
+      "license": "BSD-3-Clause"
+    },
+    {
+      "id": "brightnesskeys",
+      "label": "BrightnessKeys",
+      "type": "github_release",
+      "repo": "acidanthera/BrightnessKeys",
+      "kexts": ["BrightnessKeys.kext"],
+      "license": "BSD-3-Clause"
+    },
+    {
+      "id": "nvmefix",
+      "label": "NVMeFix",
+      "type": "github_release",
+      "repo": "acidanthera/NVMeFix",
+      "kexts": ["NVMeFix.kext"],
+      "license": "BSD-3-Clause"
+    },
+    {
+      "id": "restrictevents",
+      "label": "RestrictEvents",
+      "type": "github_release",
+      "repo": "acidanthera/RestrictEvents",
+      "kexts": ["RestrictEvents.kext"],
+      "license": "BSD-3-Clause"
+    },
+    {
+      "id": "ecenabler",
+      "label": "ECEnabler",
+      "type": "github_release",
+      "repo": "1Revenger1/ECEnabler",
+      "kexts": ["ECEnabler.kext"],
+      "license": "BSD-3-Clause"
+    },
+    {
+      "id": "rtl8111",
+      "label": "RealtekRTL8111",
+      "type": "github_release",
+      "repo": "Mieze/RTL8111_driver_for_OS_X",
+      "kexts": ["RealtekRTL8111.kext"],
+      "license": "GPL-2.0"
+    },
+    {
+      "id": "usbtoolbox",
+      "label": "USBToolBox + UTBDefault",
+      "type": "github_release",
+      "repo": "USBToolBox/kext",
+      "kexts": ["USBToolBox.kext", "UTBDefault.kext"],
+      "license": "BSD-3-Clause"
+    },
+    {
+      "id": "voodooi2c",
+      "label": "VoodooI2C + VoodooI2CHID (GPL-3.0)",
+      "type": "github_release",
+      "repo": "VoodooI2C/VoodooI2C",
+      "kexts": ["VoodooI2C.kext", "VoodooI2CHID.kext"],
+      "license": "GPL-3.0"
+    },
+    {
+      "id": "voodoops2",
+      "label": "VoodooPS2Controller",
+      "type": "github_release",
+      "repo": "acidanthera/VoodooPS2",
+      "kexts": ["VoodooPS2Controller.kext"],
+      "license": "GPL-2.0"
+    },
+    {
+      "id": "wtlwireless",
+      "label": "WTLWireless (MT7925 Wi-Fi + Native + BT)",
+      "type": "github_release",
+      "repo": "watchthelight-labs/WTLWireless",
+      "kexts": ["WTLWireless.kext"],
+      "license": "ISC"
+    },
+    {
+      "id": "bluetoolfixup",
+      "label": "BlueToolFixup (BrcmPatchRAM, GPL-2.0)",
+      "type": "github_release",
+      "repo": "acidanthera/BrcmPatchRAM",
+      "kexts": ["BlueToolFixup.kext"],
+      "license": "GPL-2.0"
+    },
+    {
+      "id": "legionbt_btledl",
+      "label": "LegionBtFix + BtLeDlFix (KSLengYu Continuity BT)",
+      "type": "github_repo_zip",
+      "repo": "KSLengYu/Legion5Pro-2025-Hackintosh",
+      "ref": "main",
+      "subdir": "EFI/OC/Kexts",
+      "kexts": ["LegionBtFix.kext", "BtLeDlFix.kext"],
+      "license": "Upstream MIT / KSLengYu"
+    },
+    {
+      "id": "btrpafix",
+      "label": "BtRpaFix (Apple Watch & Continuity RPA, KSLengYu)",
+      "type": "github_release",
+      "repo": "KSLengYu/BtRpaFix-kext",
+      "kexts": ["BtRpaFix.kext"],
+      "license": "MIT"
+    },
+    {
+      "id": "acpcapture",
+      "label": "ACPCapture (AMD ACP6x PDM Mic, Game-5040)",
+      "type": "local_or_release",
+      "local_path": "mic/ACPCapture.kext",
+      "repo": "Game-5040/acp6x-pdm-macos",
+      "kexts": ["ACPCapture.kext"],
+      "license": "MIT"
+    },
+    {
+      "id": "s5usbkill",
+      "label": "S5UsbKill (USB Shutdown Fix, Game-5040)",
+      "type": "github_release",
+      "repo": "Game-5040/s5usbkill-macos",
+      "kexts": ["S5UsbKill.kext"],
+      "license": "MIT"
+    },
+    {
+      "id": "gputemp",
+      "label": "GPUTemp (RTX 50 Blackwell SMC TG0D/TG0P, Game-5040)",
+      "type": "github_release",
+      "repo": "Game-5040/gputemp-macos",
+      "kexts": ["GPUTemp.kext"],
+      "license": "MIT"
+    },
+    {
+      "id": "ecfanpmio",
+      "label": "ECFanPMIO (HP 8F06 Fan / PL / CPPC, xiaoyizpast)",
+      "type": "local",
+      "local_path": "zfan/kext/ECFanPMIO.kext",
+      "kexts": ["ECFanPMIO.kext"],
+      "license": "MIT"
+    }
   ]
 }

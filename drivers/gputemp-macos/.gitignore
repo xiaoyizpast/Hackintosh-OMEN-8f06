@@ -1,0 +1,9 @@
+build/
+*.kext/
+*.kext.removed-*
+*.o
+*.dSYM/
+tools/smcread
+tools/GPUTempBar.app/
+*.bak-*
+config.plist.bak-*

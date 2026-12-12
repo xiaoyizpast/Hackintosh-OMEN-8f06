@@ -147,7 +147,14 @@ final class ZfanAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate,
         }
         if let btn = statusItem.button {
             popover.show(relativeTo: btn.bounds, of: btn, preferredEdge: .minY)
+            store.setPanelVisible(true)
             NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        if !store.isPinnedWindow {
+            store.setPanelVisible(false)
         }
     }
 
@@ -194,6 +201,7 @@ final class ZfanAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate,
     func windowWillClose(_ notification: Notification) {
         // Closing pinned window returns cleanly to menu-bar popover mode
         store.isPinnedWindow = false
+        store.setPanelVisible(false)
     }
 
     // MARK: - Right-Click Quick Context Menu

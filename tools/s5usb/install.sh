@@ -6,7 +6,7 @@ ESP=/Volumes/SYSTEM
 CFG="$ESP/EFI/OC/config.plist"
 AML="$DIR/SSDT-S5USB.aml"
 DST="$ESP/EFI/OC/ACPI/SSDT-S5USB.aml"
-OCV="/Users/shang/Documents/deepseek-harness/default-workspace/oc-release/Utilities/ocvalidate/ocvalidate"
+OCV="${OCVALIDATE:-$(command -v ocvalidate 2>/dev/null || true)}"
 cmd="${1:-install}"
 
 die(){ echo "错误：$*" >&2; exit 1; }

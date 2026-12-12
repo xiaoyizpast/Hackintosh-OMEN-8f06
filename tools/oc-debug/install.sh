@@ -10,7 +10,7 @@
 #       sudo bash install.sh status  查看当前是哪版
 
 set -u
-BASE="/Users/shang/Documents/deepseek-harness/default-workspace"
+BASE="${OC_WORK_DIR:-$HOME/.omen-8f06-oc-debug}"
 ESP="/Volumes/SYSTEM"
 DBG="$BASE/efi-backup-20261113-125201/EFI/OC/OpenCore.efi"
 DST="$ESP/EFI/OC/OpenCore.efi"

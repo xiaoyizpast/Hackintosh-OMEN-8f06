@@ -1,126 +1,68 @@
-# HP HyperX OMEN PRO 16 (board 8F06) · Ryzen 9 9955HX + RTX 5060 Laptop · macOS 26 Tahoe
+# HP OMEN 16 (Board 8F06 · Ryzen 9 9955HX + RTX 5060 / 5070) · macOS 26 Tahoe
 
-An OpenCore configuration, field notes and driver list for running **macOS 26** on the
-**HP HyperX OMEN PRO 16 (8F06)** (subsystem `103c:8f06`). **Not a universal EFI** — do not
-use it on other models.
-
-- OS: macOS **26.7.3 Tahoe (25G342)**, verified
-- Bootloader: OpenCore 1.0.9
-- GPU: NullMoth third-party driver **3.4.1** (**not included** in this repository)
-
-[简体中文](README.md) · English
-
----
-
-> ⚠️ **Read first: [DISCLAIMER.md](DISCLAIMER.md)** — sources, NVIDIA driver hardware risk, liability.
-
-> 📌 **Post-v1 pitfalls and how to obtain files: [PITFALLS-2.md](PITFALLS-2.md)**
-
-> ✅ **Built-in Microphone Working**: Integrated [**Game-5040 / acp6x-pdm-macos**](https://github.com/Game-5040/acp6x-pdm-macos) (MIT License) for the AMD ACP6x PDM digital microphone array (`pci1022,15e2`), including Siri support — see [`mic/README.en.md`](mic/README.en.md). Thanks to [@Game-5040](https://github.com/Game-5040) ([#1](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06/issues/1)).
+> **Co-maintained Repository**: This project is the official merger of **[@xiaoyizpast/Hackintosh-OMEN-8f06](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06)** and **[@Game-5040/hackintosh-hp-8f06-macos26](https://github.com/Game-5040/hackintosh-hp-8f06-macos26)** (with full Git history and MIT licensing preserved), co-maintained by **@xiaoyizpast** and **@Game-5040**.
 >
-> ✅ **CPU Power Limit & Frequency Cap Verified on macOS 26.7.3**: Zfan 2.4.0 (`ECFanPMIO.kext 0.2`) supports AMD CPPC frequency capping (`MSR 0xC00102B3`) and pure-EC power limits (`EC 0x37/0x38`) — see [PITFALLS-2.md](PITFALLS-2.md) and [zfan/README.en.md](zfan/README.en.md).
+> **Not a generic EFI** — tailored specifically for **HP OMEN 16 / HyperX OMEN PRO 16 (Board `8F06`, Subsystem `103c:8f06`)**.
 
-> 💬 **QQ group: 1109117425**
-
-## Zfan: fan control (supported)
-
-This repository ships **Zfan**, a macOS fan control app that drives both fans through the EC:
-
-- Presets: Quiet 45% / Balanced 65% / Beast 100% / Auto
-- Manual temperature curve, five EPP presets, CPB toggle, battery auto power save
-- Menu bar metrics, overview charts, settings auto-save
-
-One-command setup:
-
-```bash
-sudo bash zfan/setup.sh
-```
-
-See [zfan/README.en.md](zfan/README.en.md).
+**English** · [简体中文](README.md) · [🪄 Turnkey GUI Installers](installer/README.md) · [🧾 Attribution Matrix (CREDITS)](CREDITS.md) · [📘 Full 22-Section Install Guide (ZH)](docs/INSTALL-GUIDE-8F06.md) · [🌀 Zfan 3.1.1](zfan/README.md)
 
 ---
 
-## Status
+## Verified Hardware & Software Baseline
 
-| Feature | Status | Notes |
-|---|---|---|
-| Boot | ✅ | Reaches the desktop |
-| Metal | ✅ | NullMoth 2.8.1, Metal 4 |
-| Internal display 2560×1600@240 | ✅ | |
-| External display 1080p@300 | ✅ | Extended mode |
-| Wi-Fi MT7925 | ✅ | Ethernet front end (`en1` on this unit); native panel requires 26.7.x |
-| Bluetooth MT7925 | ✅ | `State: On`, pairable |
-| Audio | ✅ | Speakers and headphones |
-| Brightness | ✅ | Hardware backlight (`nvrmacpibl=1`) |
-| Battery | ✅ | Percentage / health |
-| AC state | ✅ | Custom SSDT-AC |
-| Trackpad | ✅ | Multi-touch gestures |
-| Built-in microphone | ✅ | **Working** via [Game-5040/acp6x-pdm-macos](https://github.com/Game-5040/acp6x-pdm-macos) (MIT), 2ch / 48 kHz + Siri (`mic/`) |
-| Fan / CPU power / frequency cap | ✅ | Zfan 2.4.0 (`ECFanPMIO 0.2`, CPPC + EC `0x37/0x38`) |
-
-## macOS 26.7.2 upgrade notes (2026-11-10)
-
-| Item | Result |
+| Component | Verified Specification (RTX 5060 & RTX 5070 both tested) |
 |---|---|
-| OS | macOS 26.7.2 (25G332), Darwin 25.6.0 |
-| GPU | NullMoth 2.8.1, Metal 4 |
-| Native Wi-Fi | MtkWlanNative 0.4.15 + `mtkfe=native mtknativeif=1`, `en1` is the Wi-Fi port |
-| Firmware updates | `MaxBIOSVersion=true`, System Firmware 9999.999.999.999.999 |
-| CPU frequency / power | `kern.cpufreq` / `kern.cpupower` (about 5.0 GHz / 55 W) |
-| Audio | ALC245 output and input working |
+| Model / Board | **HP HyperX OMEN PRO 16 / HP OMEN 16-ap1xxx** (Board `8F06`, `pci103c,8f06`) |
+| CPU | AMD Ryzen 9 9955HX (16C/32T, Zen 5 Fire Range; real CPU name enabled in About This Mac) |
+| GPU | **NVIDIA GeForce RTX 5060 Laptop (0x2D19)** & **RTX 5070 Laptop (0x2D18)** · NullMoth **3.4.1** (Metal 4, Discrete MUX) |
+| Built-in Display | 16" `2560×1600 @ 240Hz` eDP (full 16:10 Retina HiDPI ladder `1440×900`..`2048×1280` @ 240Hz) |
+| Wi-Fi / BT | MediaTek MT7925 (`14C3:7925` / `0E8D:8C38`) · `WTLWireless 0.15.5` + Continuity BLE stack |
+| Audio / Mic | Realtek ALC245 (`NMXAudio` + optional 10-band CamillaDSP EQ) + AMD ACP6x PDM dual mic array (Siri supported) |
+| OS / Bootloader | **macOS 26.7.3 Tahoe (25G342)** / Darwin 25.6.0 · OpenCore **1.0.9** · SMBIOS `MacBookPro16,2` |
 
-Still incomplete after the upgrade:
+> ⚠️ Please read **[DISCLAIMER.md](DISCLAIMER.md)** and **[LICENSES.md](LICENSES.md)** before use. No proprietary NVIDIA binaries or GPL kexts are redistributed in `boards/8F06/EFI/OC/Kexts/`; all upstream drivers are fetched directly on your machine from their official releases.
 
-| Item | Status | Notes |
-|---|---|---|
-| H.264 hardware decode | Missing | NullMoth supports HEVC only (`H264: false / HEVC: true`) |
-| GPU power / clocks | Missing | Not exposed by the driver |
-| Keyboard backlight / RGB | Missing | No driver, EC registers not reversed |
-| Fingerprint / Thunderbolt | Missing | No matching hardware detected |
-| Wi-Fi 6 GHz | Partial | Driver covers 2.4/5 GHz only |
-| HoRNDIS at boot | Partial | Manual `kmutil load` works; boot injection is rejected |
-| Internal microphone | Partial | Present but noisy |
+---
 
-## Getting the EFI
+## Feature Support Matrix (v2.0.0)
 
-Two scripts, one per platform:
+Full per-component authorship and upstream links are documented in **[CREDITS.md](CREDITS.md)**.
 
-| Platform | Script | What it does |
-|---|---|---|
-| Windows | `tools/windows/get-efi.ps1` | Hardware check (8F06 / 9955HX), minimal EFI (boot + USB tethering), ESP backup/write, UEFI boot entry. **PowerShell 7 required.** |
-| macOS | `tools/macos/get-efi.sh` | Download latest release, back up and write EFI, install all drivers, apply verified boot-args and Bluetooth NVRAM keys |
+| Feature | Status | Solution | Primary Credit |
+|---|---|---|---|
+| Bootloader & Multi-boot | ✅ | OpenCore 1.0.9 (Windows dual-boot incl. HP `bootmgfw` safe shim + Ubuntu triple-boot) | @xiaoyizpast & @Game-5040 |
+| Metal 4 GPU Acceleration | ✅ | NullMoth NVIDIA **3.4.1** (installed via `1401`; keep clean stock `nvrm610.conf`) | NullMoth |
+| Internal 240Hz + Retina HiDPI | ✅ | Display Override (`tools/display-hidpi/`) + `nvfbhidpi=1 nvfbdsr=1` (no `nvfbvrr=1` to avoid Electron flicker) | @xiaoyizpast |
+| Hardware Backlight & Persistence | ✅ | `nvrmacpibl=1` + `BrightnessKeys` + `tools/brightness/` LaunchDaemon | @Game-5040 / Acidanthera |
+| Wi-Fi & Continuity Suite | ✅ | `WTLWireless 0.15.5` + `BlueToolFixup` + `LegionBtFix` + `BtLeDlFix` + `BtRpaFix` + AWDL (PR #17): **AirDrop, Universal Control, Apple Watch Unlock, Wired/Wireless Sidecar (50–58 fps), Continuity Camera effects & wireless Desk View** | KSLengYu / watchthelight-labs / @Game-5040 |
+| Built-in Dual Mic & Siri | ✅ | `ACPCapture.kext` + `ACPMicPlugin.driver` (`'imic'` data source for Siri) | @Game-5040 (`acp6x-pdm-macos`) |
+| Fan, Frequency Cap, Power Limit & Telemetry | ✅ | **Zfan 3.1.1** + `ECFanPMIO.kext` (G-Helper UI, CPPC `MSR 0xC00102B3`, EC `0x37/0x38` PL, rootless NVRM RTX 50 clocks/P-State, battery total power, `nvmtl-boost` AC/battery auto-switch, 0.0% idle CPU) | @xiaoyizpast |
+| GPU Temperature (SMC) | ✅ | `GPUTemp.kext` reading Blackwell THERM `0xAD0A90..A4` → SMC `TG0D`/`TG0P` | @Game-5040 (`gputemp-macos`) |
+| Shutdown with USB Attached | ✅ | `S5UsbKill.kext` (IOKit PM tree `systemWillShutdown` hook clearing xHCI PME + D3hot) | @Game-5040 (`s5usbkill-macos`) |
+| Battery & AC Adapter Status | ✅ | `ECEnabler` + `SMCBatteryManager` + custom 8F06 `SSDT-AC.aml` (EC `0x40` bit0) | @xiaoyizpast |
+| Trackpad / Keyboard / Ethernet | ✅ | `VoodooI2C` (`-vi2c-force-polling`) + `VoodooPS2` + `RealtekRTL8111` | Acidanthera / VoodooI2C / Mieze |
+| S3 Sleep / AMD iGPU / H.264 HW Decode | ❌ | Firmware has Modern Standby only (no S3); iGPU disabled (`Discrete` MUX); HEVC HW decode works, H.264 unsupported in NullMoth 3.4.1 | Hardware / Upstream limitation |
 
-Both scripts ask for confirmation at every destructive step and open a prefilled GitHub issue on failure.
-See [tools/README.md](tools/README.md).
+---
 
-> Windows PowerShell 5.1 is not supported: the script detects it and opens Microsoft's PowerShell 7 installation page.
+## Quick Turnkey Deployment (Rebuilt from Scratch for v2.0.0)
 
-## Risks
+> Legacy scripts (`tools/windows/get-efi.ps1` and `tools/macos/get-efi.sh`) are now officially **Deprecated**.
 
-- Editing the EFI can make the machine unbootable. Keep a rescue USB and know how to roll back `config.plist`.
-- No guarantee against hardware damage.
-- The Windows script only guarantees "boots + USB tethering"; everything else is completed by the macOS script.
+### Windows — Double-Click Native GUI Wizard (Zero CLI)
 
-## Help wanted: CPU frequency limits
+Extract the repository and double-click:
+- **`installer\windows\安装与制作EFI（双击运行）.bat`**
 
-Zfan only reads telemetry and adjusts EPP. A real frequency cap needs SMU mailbox or HP WMI
-knowledge. Contributions welcome — see the mention list in the Chinese README
-([README.md](README.md)) and [PITFALLS-2.md](PITFALLS-2.md).
+Includes automatic 8F06 hardware & USB drive detection, smart mirror fallback, random `MacBookPro16,2` SMBIOS generation, non-destructive ESP update (preserving `\EFI\Microsoft`), and HP `bootmgfw` safe shim mode.
 
-## Repository layout
+### macOS — Double-Click Guided Assistant (Health Check + One-Click Full Setup + Instant Rollback)
 
-```
-boards/8F06/        EFI, ACPI sources, SSDT-AC
-tools/              EFI acquisition scripts (Windows / macOS), kext manifest
-zfan/               fan control app, kext, CLI, setup script
-PITFALLS-2.md       post-v1 pitfalls and file sources
-CHANGELOG.md        release notes
-DRIVERS.md          driver list (version / source / license)
-STATUS.md           verification log
-DISCLAIMER.md       sources, hardware risk, liability
-```
+After installing NullMoth NVIDIA **3.4.1** via `1401`, double-click in Finder:
+- **`installer/macos/一键部署与系统完善（双击运行）.command`**
 
-## License
+Runs an automatic system health check and lets you choose via native macOS dialogs:
+- **One-Click Full Setup**: auto-backups ESP, upgrades EFI while inheriting your real SMBIOS & keeping Windows/Ubuntu, installs Mic + Zfan 3.1.1 + 240Hz HiDPI + Brightness persistence + Continuity Camera caps, and clears flicker pitfalls.
+- **Custom Multi-Select**, **One-Click Troubleshooting**, or **One-Click Rollback** from Desktop backups.
 
-MIT for this repository's own files. Third-party drivers keep their original licenses — see
-[LICENSES.md](LICENSES.md).
+See **[installer/README.md](installer/README.md)** for full details and **[CREDITS.md](CREDITS.md)** for full authorship attribution.

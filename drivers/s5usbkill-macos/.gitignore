@@ -1,0 +1,5 @@
+build/
+*.kext/
+*.o
+*.dSYM/
+config.plist.before

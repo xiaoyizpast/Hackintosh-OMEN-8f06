@@ -1,61 +1,39 @@
-# 许可证说明
+# 许可证说明（LICENSES）
 
-本仓库**不包含**任何第三方驱动的二进制文件（`boards/8F06/EFI/OC/Kexts/` 为空），
-由使用者通过 `fetch-kexts.sh` 从各项目官方 Release 获取。
+本仓库**不包含**任何闭源驱动（如 NullMoth NVIDIA 驱动）或第三方 GPL 内核扩展二进制文件（`boards/8F06/EFI/OC/Kexts/` 为空）。所有第三方驱动均由用户运行部署脚本时直接从对应上游官方仓库获取。
 
-## 本仓库自身内容
+各模块的详细归属与作者关系，请同时参阅 **[CREDITS.md](CREDITS.md)**。
 
-`config.plist` 的结构、`SSDT-AC` 源码、文档与脚本：
+---
 
-```
-MIT License
+## 一、本仓库原创与联合合并内容（MIT License）
 
-Copyright (c) 2026 <你的名字>
+本仓库所有原创配置文件、ACPI 源码、`installer/` 懒人图形向导、`zfan/`、`audio/`、`tools/`、`docs/`、`snippets/` 以及合入的以下 Game-5040 自研模块均采用 **MIT License**（完整文本见根目录 [`LICENSE`](LICENSE)）：
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+- `Hackintosh-OMEN-8f06`（Copyright © 2026 **xiaoyizpast**）
+- `hackintosh-hp-8f06-macos26`（Copyright © 2026 **Game-5040**，副本见 [`docs/LICENSE-Game-5040.txt`](docs/LICENSE-Game-5040.txt)）
+- `mic/` — `Game-5040/acp6x-pdm-macos`（MIT，副本见 [`mic/LICENSE-acp6x-pdm-macos.txt`](mic/LICENSE-acp6x-pdm-macos.txt)）
+- `drivers/s5usbkill-macos/` — `Game-5040/s5usbkill-macos`（MIT，见目录内 `LICENSE`）
+- `drivers/continuity-camera-caps/` — `Game-5040/continuity-camera-caps`（MIT，见目录内 `LICENSE`）
+- `drivers/gputemp-macos/` — `Game-5040/gputemp-macos`（MIT；其 `vendor/` 目录引用 Acidanthera Lilu / VirtualSMC SDK 头文件，遵循 BSD-3-Clause，许可副本见 `drivers/gputemp-macos/vendor/LICENSE-*.txt`）
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+---
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-## 第三方项目
+## 二、上游第三方项目许可（由脚本在用户本机直接拉取）
 
 | 项目 | 许可证 | 链接 |
 |---|---|---|
 | OpenCorePkg | BSD-3-Clause | https://github.com/acidanthera/OpenCorePkg/blob/master/LICENSE.txt |
-| Lilu | BSD-3-Clause | https://github.com/acidanthera/Lilu/blob/master/LICENSE.txt |
-| VirtualSMC | BSD-3-Clause | https://github.com/acidanthera/VirtualSMC/blob/master/LICENSE.txt |
-| WhateverGreen | BSD-3-Clause | https://github.com/acidanthera/WhateverGreen/blob/master/LICENSE.txt |
-| BrightnessKeys | BSD-3-Clause | https://github.com/acidanthera/BrightnessKeys/blob/master/LICENSE.txt |
-| RestrictEvents | BSD-3-Clause | https://github.com/acidanthera/RestrictEvents/blob/master/LICENSE.txt |
-| NVMeFix | 见仓库 | https://github.com/acidanthera/NVMeFix |
-| AppleMCEReporterDisabler | 见仓库 | https://github.com/acidanthera/AppleMCEReporterDisabler |
-| AMFIPass | 见仓库 | https://github.com/dhinakg/AMFIPass |
-| ECEnabler | 见仓库 | https://github.com/1Revenger1/ECEnabler |
+| Lilu / VirtualSMC / WhateverGreen / BrightnessKeys / NVMeFix / RestrictEvents | BSD-3-Clause | https://github.com/acidanthera |
+| AMFIPass | BSD-3-Clause | https://github.com/dortania/OpenCore-Legacy-Patcher |
+| ECEnabler | BSD-3-Clause | https://github.com/1Revenger1/ECEnabler |
+| USBToolBox | BSD-3-Clause | https://github.com/USBToolBox/kext |
+| WTLWireless | ISC | https://github.com/watchthelight-labs/WTLWireless |
+| BtRpaFix / LegionBtFix / BtLeDlFix / SidecarFix-NV | MIT / 见上游 | https://github.com/KSLengYu |
 | **VoodooI2C** | **GPL-3.0** | https://github.com/VoodooI2C/VoodooI2C/blob/master/LICENSE |
-| VoodooPS2 | 见仓库 | https://github.com/acidanthera/VoodooPS2 |
+| **VoodooPS2** | **GPL-2.0** | https://github.com/acidanthera/VoodooPS2/blob/master/LICENSE.txt |
 | **BrcmPatchRAM（BlueToolFixup）** | **GPL-2.0** | https://github.com/acidanthera/BrcmPatchRAM/blob/master/LICENSE |
-| RealtekRTL8111 | 见仓库 | https://github.com/Mieze/RTL8111_driver_for_OS_X |
-| HoRNDIS | 见仓库 | https://github.com/jwise/HoRNDIS |
-| USBToolBox | 见仓库 | https://github.com/USBToolBox/kext |
-| MtkWlan | ISC | https://github.com/watchthelight-labs/WTLMtkWireless |
-| MtkBt | 见仓库 | https://github.com/watchthelight-labs/WTLMtkBluetooth |
-| **acp6x-pdm-macos**（作者 **Game-5040**） | **MIT** | https://github.com/Game-5040/acp6x-pdm-macos/blob/main/LICENSE（副本见 `mic/LICENSE-acp6x-pdm-macos.txt`） |
-| NullMoth NVIDIA driver | 见仓库 | https://github.com/nullmoth/nvidia-macos-driver |
+| **RealtekRTL8111** | **GPL-2.0** | https://github.com/Mieze/RTL8111_driver_for_OS_X |
+| NullMoth NVIDIA driver & 1401 | 见上游仓库 | https://github.com/nullmoth/nvidia-macos-driver |
 
-**GPL 说明**：VoodooI2C（GPL-3.0）与 BrcmPatchRAM（GPL-2.0）若要以二进制形式再分发，
-必须同时提供对应源码或书面要约。本仓库选择不分发，因此不承担该义务；
-如果你要打包，请自行补充源码。
+> **GPL 合规说明**：VoodooI2C（GPL-3.0）、BrcmPatchRAM / VoodooPS2 / RealtekRTL8111（GPL-2.0）若以二进制形式再分发须同时附带对应源码或书面要约。本仓库通过 `tools/kexts.json` 与 `fetch-kexts.py` 自动化引导用户从各官方上游直接下载，不向仓库提交任何 GPL 二进制文件。

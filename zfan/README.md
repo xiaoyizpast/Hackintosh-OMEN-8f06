@@ -2,7 +2,7 @@
 
 [English](README.en.md)
 
-**风扇控制 + CPU 精确频率上限（CPPC）+ CPU 功耗墙（EC `0x37/0x38`）源码已全面重构升级至 3.0.0（`ECFanPMIO` 0.2）。**
+**风扇控制 + CPU 精确频率上限（CPPC）+ CPU 功耗墙（EC `0x37/0x38`）+ GPU 实时频率/P-State + 电池整机功耗，已升级至 3.1.1（`ECFanPMIO` 0.2）。**
 
 > ✅ **已更新（macOS 26.7.3 实机编译与验证通过）**：仓库内 `zfan/kext/ECFanPMIO.kext` 已更新为 **`0.2`** 预编译二进制（已通过 `_kmod_info` 校验，macOS 26.7.3 实测 `kern.cppc` 与 `kern.ecpl` 全部生效）。如需从源码重新编译 `Zfan.app` 或修改代码，可运行 `bash zfan/build.sh` 后再执行 `sudo bash zfan/setup.sh`。
 
@@ -16,6 +16,20 @@
 | 转速 / 温度 | EC `0xB0–0xB3` / `0x57` / `0xB7` |
 | CPU 功耗 / 频率 | RAPL (`0xC0010299/B`) / APERF-MPERF (`0xE7/E8`) |
 | 作者 | xiaoyizpast · MIT |
+
+## 3.1.1 更新（2026-12-12）
+
+- **后台空闲 CPU 占用从 ~21% 降至 0.0%**：面板收起时跳过会触发内核 `IODelay`（50ms / 100ms）的 `kern.cpufreq` / `kern.cpupower` 与 NVRM 频率采样（状态栏仅显示 CPU 温度时零额外开销），打开面板立即恢复全量 2 秒刷新。
+
+## 3.1.0 更新（2026-12-11）
+
+- **突破读取 RTX 50 系 GPU 实时核心频率 / 显存频率 / P-State（免 root、免额外 kext）**：
+  - 新增 `NVRMTelemetry.swift`，通过 NullMoth `NVRM` UserClient 调用 `NV2080_CTRL_CMD_CLK_PMUMON_CLK_DOMAINS_GET_SAMPLES`（`0x20801037`）与 `NV2080_CTRL_CMD_PERF_GET_CURRENT_PSTATE`（`0x20802068`），实时读取 **GPU 核心频率（GPC MHz）**、**显存频率（MCLK MHz）** 与 **P-State（P0–P8）**
+- **2×2 高密度详细遥测面板 + 6 项趋势图**：
+  - **CPU 卡片**：实时温度、实时频率（过滤 `kern.cpufreq` 偶发 `0` 脏读）、实时封装功耗（AMD RAPL）与当前设定上限对照
+  - **GPU 卡片**：实时温度、核心频率（MHz）、显存频率（MHz）、P-State 档位、占用率与显存占用；独立 GPU 功耗传感器在 NullMoth 3.4.1 未暴露（电池模式显示其余平台参考值，绝不伪造数据）
+  - **整机功耗卡片**：读取 `AppleSmartBattery` 实时电压与瞬时电流——电池模式下显示**精确整机功耗（`V × |A|`）**及 `CPU / 其余平台` 拆分；插电模式显示 CPU 实测功耗与充电功率
+  - **趋势图抽屉升级为 6 格**：CPU 温度、GPU 温度、CPU 频率、GPU 核心频率、整机/CPU 功耗、平均风扇转速
 
 ## 3.0.1 更新（2026-12-11）
 
@@ -142,7 +156,9 @@ amd-epp status / value 255 / cpb off
 | 风扇转速 / 控制 | EC `0xB0–0xB3` / `0x34–0x35` | ✅ |
 | CPU 频率读取 / 上限 | APERF-MPERF / CPPC `0xC00102B3` | ✅（需编译 0.2 kext 并重启） |
 | CPU 功耗读取 / 功耗墙 | RAPL / EC `0x37–0x38` | ✅（需编译 0.2 kext 并重启） |
-| GPU 功耗 / 频率 | 驱动不暴露 | ❌ |
+| GPU 核心/显存频率 & P-State | `NVRM` UserClient (`0x20801037` / `0x20802068`) | ✅（Zfan 3.1.0 已突破，免 root） |
+| GPU 独立功耗 | NullMoth `NVRM` 未暴露 `PMGR_PWR_MONITOR` | ⚠️ 电池模式提供「整机 − CPU」参考 |
+| 整机功耗 | `AppleSmartBattery`（`Voltage × InstantAmperage`） | ✅ 电池模式实测精确整机；插电无墙插传感器 |
 
 ## 许可
 

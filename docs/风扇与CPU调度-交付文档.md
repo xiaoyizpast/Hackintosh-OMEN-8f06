@@ -323,7 +323,7 @@ ESP/EFI/OC/ACPI/SSDT-AC.aml                  # 作者 v2，260 B
 /Applications/CPUctl.app
 /var/log/fand.log  /var/log/cpuctl.log
 /Users/Shared/.cpuctl-mode
-/Users/shang/EFI-Backups/…
+~/EFI-Backups/…
 ```
 
 ### 12.3 上游与许可

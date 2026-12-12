@@ -15,9 +15,9 @@ KEXTS="$ESP/EFI/OC/Kexts"
 SRC="$HERE/S5UsbKill.kext"
 NAME="S5UsbKill.kext"
 TS=$(date +%Y%m%d-%H%M%S)
-WORK=/Users/shang/Documents/deepseek-harness/default-workspace/tools/s5usb
+WORK="${S5USB_WORK:-$(cd "$(dirname "$0")/.." && pwd)}"
 BK="$WORK/backup-kext-$TS"
-OCVALIDATE=/Users/shang/Documents/deepseek-harness/default-workspace/oc-release/Utilities/ocvalidate/ocvalidate
+OCVALIDATE="${OCVALIDATE:-$(command -v ocvalidate 2>/dev/null || true)}"
 
 red() { printf '\033[31m%s\033[0m\n' "$*"; }
 grn() { printf '\033[32m%s\033[0m\n' "$*"; }

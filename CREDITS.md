@@ -1,0 +1,53 @@
+# 项目各部分实现方案与作者归属表单（CREDITS）
+
+本仓库由 **[@xiaoyizpast](https://github.com/xiaoyizpast)**（HP HyperX OMEN PRO 16 · 8F06 · Ryzen 9 9955HX + RTX 5060）与 **[@Game-5040](https://github.com/Game-5040)**（HP OMEN 16-ap1xxx · 8F06 · Ryzen 9 9955HX + RTX 5070）联合合并与共同维护。
+
+为清晰尊重每一位原创开发者与上游贡献者的成果，下表逐项列出本仓库**每一个模块、驱动、工具与文档的实现方案来源、原创作者、上游仓库及许可证**。
+
+---
+
+## 一、核心维护者联合共建与自研模块
+
+| 分类 | 模块 / 功能 | 仓内路径 | 实现方案简述 | 原创作者 / 归属 | 原始来源仓库 | 许可证 |
+|---|---|---|---|---|---|---|
+| **EFI 与引导** | OpenCore 1.0.9 主配置与主板 8F06 适配 | [`boards/8F06/EFI/`](boards/8F06/EFI/) | AM5 Zen 5 内核补丁、Quirks、NVRAM、多系统配置与 `config.plist` v2.0.0 黄金基线 | **@xiaoyizpast** & **@Game-5040** 联合整合并实机验证 | `Hackintosh-OMEN-8f06` + `hackintosh-hp-8f06-macos26` | MIT |
+| **电源 / ACPI** | 交流电与充电状态修正 (`SSDT-AC`) | [`boards/8F06/SSDT-AC/`](boards/8F06/SSDT-AC/) | 改读 EC RAM `0x40` bit0，配合 `_PSR→XPSR`、`_Q20→XQ20` 重命名解决插电显示电池 | **@xiaoyizpast** 原创编写，**@Game-5040** 实机复用验证 | [Hackintosh-OMEN-8f06](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06) | MIT |
+| **风扇与功耗** | `ECFanPMIO.kext` 内核驱动 | [`zfan/kext/`](zfan/kext/) | 直读/写 HP 8F06 EC（风扇 `0x62/0x34/0x35`、CPU 功耗墙 `0x37 OSPL / 0x38 OSPT`）+ 全核写 AMD CPPC `MSR 0xC00102B3` + RAPL/APERF-MPERF | **@xiaoyizpast** 原创（**@Game-5040** 提供架构复用评估与安全加固建议） | [Hackintosh-OMEN-8f06](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06) | MIT |
+| **风扇与功耗** | **Zfan 3.1.1** 菜单栏控制中心 | [`zfan/`](zfan/) | G-Helper 风格 SwiftUI 界面、拉条调频/功耗/风扇曲线、NVRM 免 root 读取 RTX 50 实时核心/显存频率与 P-State、电池整机功耗、`nvmtl-boost` 电源联动、环境自检、日志与 DMG 打包 | **@xiaoyizpast** | [Hackintosh-OMEN-8f06](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06) | MIT |
+| **内置麦克风** | `ACPCapture.kext` + `ACPMicPlugin.driver` | [`mic/`](mic/) | 自研 AMD ACP6x/6.3 PDM DMA 内核驱动 + CoreAudio HAL 插件（含高通/AGC/门限与 Siri `'imic'` 控件） | **@Game-5040** | [Game-5040/acp6x-pdm-macos](https://github.com/Game-5040/acp6x-pdm-macos) | MIT |
+| **关机断电** | `S5UsbKill.kext` + 诊断工具集 | [`drivers/s5usbkill-macos/`](drivers/s5usbkill-macos/) & [`tools/s5usb/`](tools/s5usb/) | 证实 8F06 上 macOS 不调用 ACPI `_PTS`，改用 IOKit PM 树 `systemWillShutdown` 钩子清 xHCI `PME_En/PME_Status` 并置 D3hot，彻底修复插 USB 关机变重启 | **@Game-5040** | [Game-5040/s5usbkill-macos](https://github.com/Game-5040/s5usbkill-macos) | MIT |
+| **GPU 温度** | `GPUTemp.kext`（Blackwell THERM → SMC） | [`drivers/gputemp-macos/`](drivers/gputemp-macos/) | 读取 NVIDIA RTX 50 系列 Blackwell THERM 寄存器 `0xAD0A90..A4`，通过 VirtualSMC 发布标准 `TG0D` / `TG0P` 键 | **@Game-5040**（引用 Acidanthera Lilu/VirtualSMC SDK 头文件） | [Game-5040/gputemp-macos](https://github.com/Game-5040/gputemp-macos) | MIT (+ BSD-3-Clause vendor) |
+| **连续互通相机** | 相机特效与无线桌上视角垫片 (`caps.dylib`) | [`drivers/continuity-camera-caps/`](drivers/continuity-camera-caps/) | 用户态 caps-only 垫片，解锁 macOS 26 连续互通相机人像/影室光特效与无线桌上视角 | **@Game-5040** | [Game-5040/continuity-camera-caps](https://github.com/Game-5040/continuity-camera-caps) | MIT |
+| **内屏显示高刷** | 2560×1600@240Hz 真高刷 + 非整数 Retina HiDPI Override | [`tools/display-hidpi/`](tools/display-hidpi/) | 自动识别面板 EDID 生成 Apple Retina Override（解锁 1440×900..2048×1280@240Hz HiDPI），定位并解决同步锁帧、Dock 放大掉帧、台前调度掉帧与 `nvfbvrr=1`/Tile Shading 闪烁 | **@xiaoyizpast** | [Hackintosh-OMEN-8f06](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06) | MIT |
+| **亮度持久化** | 硬件背光重启记忆 LaunchDaemon | [`tools/brightness/`](tools/brightness/) | `bl`/`bw`/`ds` 守护与开机恢复脚本，解决重启后背光归零/重置问题 | **@Game-5040** | [Game-5040/hackintosh-hp-8f06-macos26](https://github.com/Game-5040/hackintosh-hp-8f06-macos26) | MIT |
+| **扬声器调音** | BlackHole + CamillaDSP 10 段系统级 EQ | [`audio/`](audio/) | 模拟 DTS:X Ultra 听感的 10 段均衡器自动路由与安装脚本 | **@xiaoyizpast** | [Hackintosh-OMEN-8f06](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06) | MIT |
+| **合盖外屏** | 合盖熄内屏 + 防休眠守护 | [`tools/clamshell/`](tools/clamshell/) | 外接显示器合盖不休眠、自动熄灭内屏背光 | **@xiaoyizpast** | [Hackintosh-OMEN-8f06](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06) | MIT |
+| **Wi-Fi 辅助** | `WiFi Menu.app`（非原生前端菜单栏工具） | [`wifi-menu/`](wifi-menu/) & [`tools/wifimenu/`](tools/wifimenu/) | 适用于非原生 Wi-Fi 前端版本的菜单栏扫描/自动连接工具 | **@xiaoyizpast** | [Hackintosh-OMEN-8f06](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06) | MIT |
+| **Wi-Fi / OC 工具** | 启动跑码开关、OC Debug/Release 切换、引导菜单整理、I2C 轮询修复、HID 诊断、显示模式枚举、热点排障 | [`tools/boot-verbose/`](tools/boot-verbose/)、[`tools/oc-debug/`](tools/oc-debug/)、[`tools/oc-fixes/`](tools/oc-fixes/)、[`tools/oc-picker-tidy/`](tools/oc-picker-tidy/)、[`tools/vi2c-patch/`](tools/vi2c-patch/)、[`tools/hidpi/`](tools/hidpi/)、[`tools/wifi/`](tools/wifi/) | 日常维护与排障脚手架（合入后已统一去除硬编码路径，兼容任意用户目录） | **@Game-5040**（@xiaoyizpast 协助通用化清理） | [Game-5040/hackintosh-hp-8f06-macos26](https://github.com/Game-5040/hackintosh-hp-8f06-macos26) | MIT |
+| **懒人部署体系** | Windows & macOS v2.0.0 双击图形化一键部署与完善向导 | [`installer/`](installer/)、[`fetch-kexts.py`](fetch-kexts.py)、[`tools/kexts.json`](tools/kexts.json) | 全新从零构建的 Windows WinForms 图形向导（双击 `.bat`）与 macOS 原生弹窗完善向导（双击 `.command`）：国内镜像自动容错、非破坏性写 ESP、HP `bootmgfw` 占位、SMBIOS 自动生成/继承、全系统体检与一键备份回滚（旧 `tools/windows/get-efi.ps1` 与 `tools/macos/get-efi.sh` 已弃用） | **@xiaoyizpast**（整合双方全套模块与 HP 8F06 固件实践） | [Hackintosh-OMEN-8f06](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06) | MIT |
+| **深度技术文档** | 22 节全新安装实战长文 + 连续互通/AWDL/Zfan 评估等 8 篇专题报告 + `snippets/` | [`docs/`](docs/) & [`snippets/`](snippets/) | 从 macOS 15→26 迁移、Ubuntu 三系统、触控板轮询原理、AWDL 攻关日志到 Zfan 复用评审 | **@Game-5040** | [Game-5040/hackintosh-hp-8f06-macos26](https://github.com/Game-5040/hackintosh-hp-8f06-macos26) | MIT |
+
+---
+
+## 二、上游开源社区与第三方驱动归属
+
+> 以下第三方内核扩展或用户态组件均由部署脚本在用户本机直接从官方仓库拉取，**本仓库不直接分发其 GPL 或闭源二进制文件**。
+
+| 分类 | 组件 / 驱动 | 实现功能 | 上游作者 / 组织 | 官方仓库 | 许可证 |
+|---|---|---|---|---|---|
+| **引导器** | OpenCorePkg (1.0.9) | UEFI 引导、ACPI/内核注入与配置框架 | Acidanthera | [acidanthera/OpenCorePkg](https://github.com/acidanthera/OpenCorePkg) | BSD-3-Clause |
+| **显卡加速** | NullMoth NVIDIA Driver (3.4.1) + 1401 + `nvmtl-boost` | NVIDIA RTX 50 系列 Metal 4 图形加速、硬件背光、`NMXAudio`、GPU 满频守护 | NullMoth | [nullmoth/nvidia-macos-driver](https://github.com/nullmoth/nvidia-macos-driver) / [nullmoth/1401](https://github.com/nullmoth/1401) | 见上游仓库 |
+| **无线核心** | `WTLWireless.kext` (0.15.5) | MediaTek MT7925 Wi-Fi 核心 + 原生 macOS 菜单前端 + 蓝牙固件加载三合一 | watchthelight-labs | [watchthelight-labs/WTLWireless](https://github.com/watchthelight-labs/WTLWireless) | ISC |
+| **AWDL 与连续互通** | `WTLWireless` PR #17 AWDL、`LegionBtFix`、`BtLeDlFix`、`BtRpaFix`、`SidecarFix-NV` | AirDrop (`awdl0`/`llw0`)、通用控制、无线/有线 Sidecar、Apple Watch BLE RPA 解锁与蓝牙兼容修复 | **KSLengYu (楞宇)** | [KSLengYu/WTLWireless](https://github.com/KSLengYu/WTLWireless) · [Legion5Pro-2025-Hackintosh](https://github.com/KSLengYu/Legion5Pro-2025-Hackintosh) · [BtRpaFix-kext](https://github.com/KSLengYu/BtRpaFix-kext) · [SidecarFix-NV](https://github.com/KSLengYu/SidecarFix-NV) | MIT / 上游协议 |
+| **蓝牙框架** | `BlueToolFixup.kext` (BrcmPatchRAM) | 非原生蓝牙芯片 macOS 26 适配 | Acidanthera | [acidanthera/BrcmPatchRAM](https://github.com/acidanthera/BrcmPatchRAM) | GPL-2.0 |
+| **内核补丁栈** | `Lilu`、`VirtualSMC`、`SMCBatteryManager`、`WhateverGreen`、`BrightnessKeys`、`NVMeFix`、`RestrictEvents`、`VoodooPS2` | 基础内核修补、SMC 模拟、电池、显示、亮度键、NVMe、真实 CPU 名称、键盘 | Acidanthera | [github.com/acidanthera](https://github.com/acidanthera) | BSD-3-Clause / GPL-2.0 |
+| **AMD / 权限补丁** | `AMFIPass.kext`、`AppleMCEReporterDisabler.kext`、AMD Vanilla Patches | AMFI 兼容（macOS 26 / NullMoth）、禁用 Intel MCE、AMD Zen 5 内核补丁 | dhinakg / Dortania / AMD-OSX | [dortania/OpenCore-Legacy-Patcher](https://github.com/dortania/OpenCore-Legacy-Patcher) · [AMD-OSX/AMD_Vanilla](https://github.com/AMD-OSX/AMD_Vanilla) | BSD-3-Clause |
+| **EC 读取** | `ECEnabler.kext` | 免拆分读取多字节 EC 寄存器（电池电量/健康度） | 1Revenger1 | [1Revenger1/ECEnabler](https://github.com/1Revenger1/ECEnabler) | BSD-3-Clause |
+| **触控板** | `VoodooI2C.kext` + `VoodooI2CHID.kext` | Synaptics `SYNA3533` I2C 多指手势触控板（轮询模式） | VoodooI2C Team | [VoodooI2C/VoodooI2C](https://github.com/VoodooI2C/VoodooI2C) | GPL-3.0 |
+| **有线网卡** | `RealtekRTL8111.kext` | Realtek RTL8111 千兆有线网口 | Mieze | [Mieze/RTL8111_driver_for_OS_X](https://github.com/Mieze/RTL8111_driver_for_OS_X) | GPL-2.0 |
+| **USB 映射** | `USBToolBox.kext` + `UTBDefault.kext` | USB 端口映射引擎 | USBToolBox | [USBToolBox/kext](https://github.com/USBToolBox/kext) | BSD-3-Clause |
+| **音频辅助** | BlackHole 2ch / CamillaDSP | 虚拟声卡与 10 段实时 DSP 均衡器 | ExistentialAudio / HEnquist | [BlackHole](https://github.com/ExistentialAudio/BlackHole) · [CamillaDSP](https://github.com/HEnquist/CamillaDSP) | GPL-3.0 |
+
+---
+
+> 如发现任何归属遗漏、链接变更或署名需修正，欢迎随时提交 Issue 或 PR，我们会第一时间补充完善。

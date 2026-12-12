@@ -4,7 +4,7 @@ set -u
 ESP=/Volumes/SYSTEM
 DST="$ESP/EFI/OC/OpenCore.efi"
 CFG="$ESP/EFI/OC/config.plist"
-REL="/Users/shang/Documents/deepseek-harness/default-workspace/oc-release/X64/EFI/OC/OpenCore.efi"
+REL="${OC_RELEASE_EFI:-$(cd "$(dirname "$0")/../.." && pwd)/boards/8F06/EFI/OC/OpenCore.efi}"
 TS=$(date +%Y%m%d-%H%M%S)
 
 die() { echo "错误：$*" >&2; exit 1; }

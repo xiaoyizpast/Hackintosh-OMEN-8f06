@@ -10,7 +10,7 @@ ESP=/Volumes/SYSTEM
 CFG="$ESP/EFI/OC/config.plist"
 ACPI="$ESP/EFI/OC/ACPI"
 TS=$(date +%Y%m%d-%H%M%S)
-BK="/Users/shang/Documents/deepseek-harness/default-workspace/tools/s5usb/backup-cleanup-$TS"
+BK="${S5USB_BACKUP_DIR:-$HOME/Desktop/s5usb-backup-cleanup-$TS}"
 
 red()  { printf '\033[31m%s\033[0m\n' "$*"; }
 grn()  { printf '\033[32m%s\033[0m\n' "$*"; }
@@ -73,7 +73,7 @@ grn "已删除 SSDT-S5USB.aml / SSDT-S5T.aml"
 
 ylw "== 4. 校验 =="
 plutil -lint "$CFG"
-OCVALIDATE=/Users/shang/Documents/deepseek-harness/default-workspace/oc-release/Utilities/ocvalidate/ocvalidate
+OCVALIDATE="${OCVALIDATE:-$(command -v ocvalidate 2>/dev/null || true)}"
 if [ -x "$OCVALIDATE" ]; then
   if "$OCVALIDATE" "$CFG" > /tmp/ocv.txt 2>&1; then
     grn "ocvalidate: OK"

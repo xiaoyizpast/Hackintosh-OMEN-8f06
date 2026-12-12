@@ -1,37 +1,23 @@
-# 获取 EFI 的两种方式
+# 工具箱索引（`tools/`）
 
-| 平台 | 脚本 | 作用 |
+本目录汇集了 **@xiaoyizpast** 与 **@Game-5040** 为 HP OMEN 16 (8F06) 编写和维护的全部实用工具（均遵循 MIT 许可，已清理个人硬编码路径）。
+
+> 如需一键构建/部署 EFI 或完善系统，请直接使用全新双击图形化向导 **[`installer/`](../installer/README.md)**。
+
+| 目录 / 文件 | 用途 | 原作者 |
 |---|---|---|
-| Windows | `windows/get-efi.ps1` | **PowerShell 7** 脚本。硬件检查（主板 8F06、CPU 9955HX，不含显卡）→ 构建**最小 EFI**（能启动 + USB 供网）→ 写入 ESP → 调整启动项。每步有确认框，失败自动开 issue。 |
-| macOS | `macos/get-efi.sh` | 下载最新 release → 备份并写入 EFI → **补全全部驱动** → 应用已验证的 boot-args / 蓝牙 NVRAM。每步有确认框，失败自动开 issue。 |
-
-## 运行环境
-
-- Windows 脚本需要 **PowerShell 7**（`pwsh.exe`），不支持 Windows PowerShell 5.1
-  - 若在 5.1 下运行，脚本会弹窗提示并打开[微软官方安装说明](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows)
-  - 安装：`winget install --id Microsoft.PowerShell --source winget`
-- macOS 脚本需要 macOS 自带 `bash` / `osascript` / `python3`
-
-## 使用顺序
-
-1. Windows 下运行 `get-efi.ps1`，得到可启动的 EFI 和安装环境
-2. 安装 macOS
-3. 进入 macOS 后运行 `get-efi.sh`，补全 Wi-Fi、蓝牙、音频、触控板等驱动
-
-## 风险提示
-
-- 修改 EFI 可能导致**无法开机**
-- 使用前必须会：U 盘救援、挂载 ESP、回退 `config.plist`
-- 不保证不会损坏硬件
-- Windows 脚本只保证“能启动 + USB 供网”，其余功能由 macOS 脚本补全
-
-## 失败处理
-
-macOS 脚本会在 26.7.1/26.7.2 上自动安装 `MtkWlanNative` 并设置原生 Wi-Fi boot-args。
-
-两个脚本在失败时都会：
-
-1. 弹出错误说明
-2. 打开 GitHub 新建 issue 页面，预填标题和日志路径
-
-也可以手动提交：https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06/issues/new
+| [`display-hidpi/`](display-hidpi/) | **2560×1600@240Hz 真高刷 + Retina HiDPI Display Override** 一键安装/卸载（解锁 1440×900..2048×1280@240Hz） | @xiaoyizpast |
+| [`brightness/`](brightness/) | 硬件背光亮度重启记忆 LaunchDaemon（`bl` / `bw` / `ds`） | @Game-5040 |
+| [`s5usb/`](s5usb/) | 插 USB 关机变重启诊断工具与 `S5UsbKill.kext` 本地构建/验证脚本 | @Game-5040 |
+| [`clamshell/`](clamshell/) | 外接显示器合盖防休眠并自动熄灭内屏背光守护脚本 | @xiaoyizpast |
+| [`boot-verbose/`](boot-verbose/) | 一键开关 OpenCore 启动跑码（`-v`） | @Game-5040 |
+| [`oc-debug/`](oc-debug/) | OpenCore DEBUG / RELEASE 切换脚本 | @Game-5040 |
+| [`oc-fixes/`](oc-fixes/) | 自动为 `config.plist` 补齐 `-vi2c-force-polling` | @Game-5040 |
+| [`oc-picker-tidy/`](oc-picker-tidy/) | OpenCore 启动菜单项整理与隐藏杂项 | @Game-5040 |
+| [`vi2c-patch/`](vi2c-patch/) | Synaptics I2C 触控板 HID 匹配诊断与修复 | @Game-5040 |
+| [`hidpi/`](hidpi/) | macOS CoreGraphics 显示模式底层枚举工具（`modes.c`） | @Game-5040 |
+| [`wifi/`](wifi/) | MT7925 命令行按 SSID 连接（`wifi-join.sh`）与热点排障（`wifi-hotspot-debug.sh`） | @Game-5040 |
+| [`wifimenu/`](wifimenu/) | 非原生前端备选菜单栏 Wi-Fi App 源码 | @xiaoyizpast |
+| [`kexts.json`](kexts.json) | 全平台统一驱动清单（Windows / macOS 部署脚本单一数据源） | @xiaoyizpast |
+| [`windows/get-efi.ps1`](windows/get-efi.ps1) | **[已弃用 / Deprecated]** 请改用 `installer/windows/安装与制作EFI（双击运行）.bat` | @xiaoyizpast |
+| [`macos/get-efi.sh`](macos/get-efi.sh) | **[已弃用 / Deprecated]** 请改用 `installer/macos/一键部署与系统完善（双击运行）.command` | @xiaoyizpast |

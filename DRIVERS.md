@@ -1,137 +1,46 @@
-# 驱动清单与来源
+# HP OMEN 16 (8F06) 驱动清单与加载顺序说明（v2.0.0）
 
-> 版本为本机实测通过的版本。所有项目版权归原作者，链接为官方仓库。
+所有驱动由统一清单 [`tools/kexts.json`](tools/kexts.json) 管理，通过 `./fetch-kexts.sh` 或 [`installer/`](installer/README.md) 图形向导直接从各项目官方源拉取，**本仓库 `boards/8F06/EFI/OC/Kexts/` 保持为空**（不分发 GPL 或闭源二进制）。
 
-## 一、引导
+完整原作者署名与上游仓库链接见 **[CREDITS.md](CREDITS.md)**。
 
-| 组件 | 版本 | 来源 | 许可证 |
-|---|---|---|---|
-| OpenCore | 1.0.9 (DEBUG) | https://github.com/acidanthera/OpenCorePkg | BSD-3-Clause |
-| OpenCanopy 资源 | 随 OpenCore | 同上（Acidanthera） | 见仓库 |
-| HfsPlus.efi | 随 OpenCore | 同上 | BSD-3-Clause |
-| OpenRuntime.efi | 随 OpenCore | 同上 | BSD-3-Clause |
+## 一、OpenCore `Kernel → Add` 严格加载顺序（macOS 26.7.3）
 
-## 二、核心 kext
+| 序号 | Kext | 作用 | 关键依赖 / 说明 |
+|---:|---|---|---|
+| 1 | `Lilu.kext` | 内核补丁核心框架 | **必须排第 1** |
+| 2 | `AMFIPass.kext` | AMFI 兼容（`MinKernel 20.0.0`） | 配合 `-amfipassbeta` |
+| 3 | `AppleMCEReporterDisabler.kext` | 屏蔽 Intel MCE（AMD 必需） | 纯 plist，无二进制 |
+| 4 | `BrightnessKeys.kext` | ACPI 亮度快捷键 | 配合 `nvrmacpibl=1` |
+| 5 | `ECEnabler.kext` | 多字节 EC 读取 | 电池信息依赖 |
+| 6 | `NVMeFix.kext` | NVMe 电源管理 | `MinKernel 18.0.0` |
+| 7 | `RealtekRTL8111.kext` | 千兆有线网卡 | `v3.0.0+` |
+| 8 | `RestrictEvents.kext` | 真实 CPU 名称 & 系统更新兼容 | 配合 `revpatch=sbvmm,cpuname`、`revcpu=1` |
+| 9 | `VirtualSMC.kext` | SMC 模拟核心 | 必须在所有 SMC 插件前 |
+| 10 | `SMCBatteryManager.kext` | 电池电量与充放电信息 | 配合 `SSDT-AC.aml` |
+| 11 | `GPUTemp.kext` | RTX 50 Blackwell GPU 温度 → SMC `TG0D/TG0P` | Game-5040 (MIT)，`MinKernel 25.0.0` |
+| 12 | `USBToolBox.kext` + `UTBDefault.kext` | USB 端口映射 | 建议装机后替换为本机实测 `UTBMap.kext` |
+| 13 | `VoodooI2C.kext`（含插件）+ `VoodooI2CHID.kext` | Synaptics `SYNA3533` 触控板 | 必须带 `-vi2c-force-polling` |
+| 14 | `VoodooPS2Controller.kext` | 内置键盘（**禁用内部 `VoodooInput`**） | 避免与 VoodooI2C 的 `VoodooInput` 冲突 |
+| 15 | `WhateverGreen.kext` | 通用图形修补工具 | — |
+| 16 | `WTLWireless.kext` → `WTLWirelessNative.kext` → `WTLWirelessBt.kext` | MT7925 Wi-Fi + 原生菜单 + 蓝牙固件 | **主体必须排在两个 PlugIn 前**；需 `mtkfe=native mtknativeif=1` |
+| 17 | `BlueToolFixup.kext` | BrcmPatchRAM 蓝牙适配 | **必须排在下方 3 个 BT 补丁之前** |
+| 18 | `LegionBtFix.kext` → `BtLeDlFix.kext` → `BtRpaFix.kext` | MT7925 蓝牙与连续互通 BLE/RPA 修复 | 解锁 AirDrop / Handoff / Apple Watch 解锁 |
+| 19 | `ACPCapture.kext` | AMD ACP6x PDM 内置双麦驱动 | Game-5040 (MIT)，需配套 `mic/install.sh` 安装 HAL 插件 |
+| 20 | `S5UsbKill.kext` | 修复插 USB 关机变重启 | Game-5040 (MIT)，IOKit PM 树钩子 |
+| 21 | `ECFanPMIO.kext` | 8F06 EC 风扇 / 功耗墙 / CPPC 限频 | xiaoyizpast (MIT)，配套 Zfan 3.1.1 |
+| (可选) | `HoRNDIS.kext` | Android USB 共享网络 | 默认 `Enabled: false` |
 
-| kext | 版本 | 作用 | 来源 | 许可证 |
-|---|---|---|---|---|
-| Lilu | 1.7.3 | 内核补丁框架（多数插件的依赖） | https://github.com/acidanthera/Lilu | BSD-3-Clause |
-| VirtualSMC | 1.3.9 | SMC 模拟 | https://github.com/acidanthera/VirtualSMC | BSD-3-Clause |
-| SMCBatteryManager | 1.3.9 | 电池电量/健康度 | 同上 | BSD-3-Clause |
-| SMCLightSensor | 1.3.9 | 环境光传感器接口 | 同上 | BSD-3-Clause |
-| WhateverGreen | 1.7.2 | 显卡修补（配合 NVIDIA 驱动） | https://github.com/acidanthera/WhateverGreen | BSD-3-Clause |
-| BrightnessKeys | 1.0.4 | F1/F2 亮度键 | https://github.com/acidanthera/BrightnessKeys | BSD-3-Clause |
-| NVMeFix | 1.1.4 | NVMe 电源管理修补 | https://github.com/acidanthera/NVMeFix | 见仓库 |
-| RestrictEvents | 1.1.7 | 屏蔽不必要的系统事件 | https://github.com/acidanthera/RestrictEvents | BSD-3-Clause |
-| AMFIPass | 1.4.1 | AMFI 放行（配合 `amfi=0x80`） | https://github.com/dhinakg/AMFIPass | 见仓库 |
-| AppleMCEReporterDisabler | 1.2 | 关闭 MCE 报告（AMD 平台常用） | https://github.com/acidanthera/AppleMCEReporterDisabler | 见仓库 |
-| ECEnabler | 1.0.6 | 读取超过 8 位的 EC 字段 | https://github.com/1Revenger1/ECEnabler | 见仓库 |
+> 已移除 `SMCLightSensor.kext`（HP 8F06 无环境光传感器硬件，实测 0 实例）。
 
-## 三、输入设备
+## 二、系统内用户态 / 独立驱动组件（不在 EFI 中）
 
-| kext | 版本 | 作用 | 来源 | 许可证 |
-|---|---|---|---|---|
-| VoodooI2C | 2.9.1 | I2C 触控板/触摸屏总线 | https://github.com/VoodooI2C/VoodooI2C | **GPL-3.0** |
-| VoodooI2CHID | 2.9.1 | I2C HID 设备（精密触控板） | 同上 | **GPL-3.0** |
-| VoodooPS2Controller | 2.3.8 | PS/2 键盘与触控板 | https://github.com/acidanthera/VoodooPS2 | 见仓库 |
-
-## 四、网络
-
-| kext | 版本 | 作用 | 来源 | 许可证 |
-|---|---|---|---|---|
-| WTLWireless / WTLWireless.Native | 0.15.5 | MediaTek MT7925 Wi-Fi 原生前端（PCIe） | https://github.com/watchthelight-labs/WTLMtkWireless | ISC |
-| WTLWireless.Bt | 0.15.5 | MT7925 蓝牙固件加载（USB） | https://github.com/watchthelight-labs/WTLMtkBluetooth | 见仓库 |
-| BlueToolFixup | 2.7.3 | 让 bluetoothd 接受第三方蓝牙控制器 | https://github.com/acidanthera/BrcmPatchRAM | **GPL-2.0** |
-| RealtekRTL8111 | 3.0.4 | 有线网卡 | https://github.com/Mieze/RTL8111_driver_for_OS_X | 见仓库 |
-| HoRNDIS | 9.2 | USB 网络共享（手机热点） | https://github.com/jwise/HoRNDIS | 见仓库 |
-| USBToolBox + UTBDefault | 1.2.0 | USB 端口映射框架（当前为占位，未做映射） | https://github.com/USBToolBox/kext | 见仓库 |
-
-## 四（补）、内置麦克风（AMD ACP6x PDM）
-
-| 组件 | 版本 | 作用 | 作者 / 来源 | 许可证 |
-|---|---|---|---|---|
-| **ACPCapture.kext** | 0.1.0 (v1.0.0) | AMD ACP6x (`pci1022,15e2`) PDM DMA 采集 kext（`MinKernel: 25.0.0`） | **Game-5040** · https://github.com/Game-5040/acp6x-pdm-macos | **MIT** |
-| **ACPMicPlugin.driver** | v1.0.0 | CoreAudio HAL 输入插件（`AMD ACP PDM Microphone`，含 Siri `'imic'` 控件） | **Game-5040** · https://github.com/Game-5040/acp6x-pdm-macos | **MIT** |
-
-> 整合与安装说明见 [`mic/README.md`](mic/README.md)，完整 MIT 许可证见 [`mic/LICENSE-acp6x-pdm-macos.txt`](mic/LICENSE-acp6x-pdm-macos.txt)。
-
-## 五、显卡（**不包含在本 EFI 中**）
-
-| 组件 | 版本 | 说明 |
+| 组件 | 安装方式 | 说明 |
 |---|---|---|
-| NullMoth NVIDIA 驱动 | 3.4.1 | 安装在 `/Library/Extensions`，不在 EFI 里（附 1401 管理工具） |
-| 来源 | https://github.com/nullmoth/nvidia-macos-driver | 安装器：https://github.com/nullmoth/1401 |
-
-安装后获得：Metal 4、NVENC/NVDEC（HEVC 硬解可用，H.264 不支持）。
-**该驱动包含 NVIDIA 固件与第三方代码，请从官方渠道获取，不要随 EFI 转发。**
-
-## 六、ACPI（SSDT）
-
-| 文件 | 作用 | 说明 |
-|---|---|---|
-| SSDT-EC.aml | 补全 EC 设备 | 通用 |
-| SSDT-PLUG-ALT.aml | AMD CPU 电源管理 | AMD 平台 |
-| SSDT-RTCAWAC.aml | AWAC 实时时钟修补 | 本机型 |
-| SSDT-USB-Reset.aml | USB 端口复位 | 本机型 |
-| SSDT-USBX.aml | USB 供电参数 | 通用 |
-| SSDT-XOSI.aml | OSI 重命名配合 | 通用 |
-| **SSDT-AC.aml** | **修正交流电状态** | **仅 HP HyperX OMEN PRO 16 (8F06)**：读 EC `0x40` bit0 |
-
-配套 `ACPI → Patch`：
-
-- `_STA → XSTA`（AWAC）
-- `_OSI → XOSI`
-- `_PSR → XPSR`（配合 SSDT-AC）
-- `_Q20 → XQ20`（配合 SSDT-AC 的插拔通知）
-
-## 七、boot-args 说明
-
-```
-debug=0x100 keepsyms=1 -amfipassbeta -vi2c-force-polling revpatch=sbvmm
-nvfb=1 nvaccel=1 nvfbheads=4 -nvkmsnosmooth gfxrst=4 nvrmacpibl=1
-amfi_get_out_of_my_way=0x1 amfi=0x80 ipc_control_port_options=0
-```
-
-| 参数 | 作用 |
-|---|---|
-| `nvfb=1 nvaccel=1 nvfbheads=4` | NullMoth 驱动：framebuffer + 加速器 + 4 个显示头 |
-| `-nvkmsnosmooth` | 关闭 NVKMS 平滑同步（该驱动建议） |
-| `nvrmacpibl=1` | 让 NVIDIA 驱动接管内屏背光 |
-| `gfxrst=4` | 与 WhateverGreen 共存时的复位参数 |
-| `amfi=0x80` / `amfi_get_out_of_my_way=0x1` | 放行未签名驱动（安全降级，**必读 RISKS.md**） |
-| `-amfipassbeta` | AMFIPass 测试模式 |
-| `-vi2c-force-polling` | VoodooI2C 强制轮询 |
-| `revpatch=sbvmm` | RestrictEvents：修正机型相关显示 |
-| `debug=0x100 keepsyms=1` | 保留崩溃符号（不影响显示） |
-
-## 八、验证命令
-
-```bash
-# 驱动是否加载
-kmutil showloaded | grep -Ei 'lilu|virtualsmc|whatevergreen|mtk|nvrm|voodoo'
-
-# Wi-Fi
-networksetup -listallhardwareports          # 应出现 en2（以以太网形态）
-sudo ~/bin/mtkwifi status                   # 需要 mtkwifi 工具
-
-# 蓝牙
-system_profiler SPBluetoothDataType | head  # State: On / THIRD_PARTY_DONGLE
-
-# 声卡
-system_profiler SPAudioDataType | grep -A4 ALC245
-
-# 电池/交流电
-pmset -g batt                               # 插电应显示 AC Power
-
-# 显卡
-system_profiler SPDisplaysDataType | grep -E 'Chipset|Metal'
-```
-
-## 九、试过但没成功的方案
-
-| 方案 | 结果 |
-|---|---|
-| 内置麦克风（AppleALC + SimpleHDA，layout 11） | 录音仍是恒定底噪，无声 |
-| SMBIOS 换 `MacBookPro16,4` / `MacPro6,1` 修蓝牙 UART 映射 | 前者仍 UART，后者触发禁止符号 |
-| 强制 `BT_HCI_TRANSPORT` 环境变量 / NVRAM | 驱动不读，无效 |
-| 显示器镜像（内屏 60Hz + 外屏 300Hz） | 导致 Dock 严重掉帧 |
+| **NullMoth NVIDIA 3.4.1** | [nullmoth/1401](https://github.com/nullmoth/1401) | RTX 5060/5070 Metal 4 加速、`NMXAudio`、可选 `nvmtl-boost` |
+| **`ACPMicPlugin.driver`** | `sudo bash mic/install.sh` | CoreAudio HAL 内置双麦插件（含 Siri `'imic'`） |
+| **Zfan 3.1.1** | Releases DMG 或 `sudo bash zfan/setup.sh` | 风扇 / CPPC / EC 功耗墙 / NVRM 实时 GPU 遥测 / GPU Boost 联动 |
+| **240Hz HiDPI Display Override** | `sudo bash tools/display-hidpi/install.sh` | 解锁 `1440×900`..`2048×1280` @ 240Hz Retina 缩放 |
+| **硬件背光重启记忆** | `sudo bash tools/brightness/install.sh` | LaunchDaemon 自动保存与恢复内屏亮度 |
+| **连续互通相机特效垫片** | `sudo bash drivers/continuity-camera-caps/src/install.sh` | 解锁相机人像/影室光特效与无线桌上视角 |
+| **扬声器 10 段 EQ** | `sudo bash audio/install.sh` | BlackHole 2ch + CamillaDSP 10 段系统级均衡器 |

@@ -47,7 +47,7 @@ write_args() {  # $1 = new boot-args
   /usr/libexec/PlistBuddy -c "Set :NVRAM:Add:7C436110-AB2A-4BBB-A880-FE41995C9F82:boot-args ${new}" "${CFG}" \
     || { cp "${bak}" "${CFG}"; die "写入失败，已回滚"; }
   plutil -lint "${CFG}" >/dev/null || { cp "${bak}" "${CFG}"; die "plist 校验失败，已回滚"; }
-  ocv="/Users/shang/Documents/deepseek-harness/default-workspace/oc-release/Utilities/ocvalidate/ocvalidate"
+  ocv="${OCVALIDATE:-$(command -v ocvalidate 2>/dev/null || true)}"
   if [ -x "${ocv}" ]; then
     out="$("${ocv}" "${CFG}" 2>&1)"
     case "${out}" in

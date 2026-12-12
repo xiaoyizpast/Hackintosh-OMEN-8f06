@@ -86,7 +86,7 @@ struct ZfanRootView: View {
                 HStack(spacing: 5) {
                     Text("Zfan")
                         .font(.system(size: 14.5, weight: .bold, design: .rounded))
-                    Text("3.0.1")
+                    Text("3.1.1")
                         .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
                         .foregroundColor(.accentColor)
                         .padding(.horizontal, 5)
@@ -165,40 +165,114 @@ struct ZfanRootView: View {
         }
     }
 
-    // MARK: - Live Telemetry Strip
+    // MARK: - Live Detailed Telemetry Grid (2x2 High-Density Cards)
 
     private var telemetryGrid: some View {
         let s = store.snap
-        return HStack(spacing: 7) {
-            TelemetryTile(
-                icon: "cpu",
-                title: "CPU",
-                primary: s.ecOK ? "\(s.cpuTemp)°C" : "--",
-                primaryColor: tempColor(s.cpuTemp),
-                secondary: String(format: "%.2fG · %.0fW", s.cpuMHz / 1000.0, s.cpuWatts)
-            )
-            TelemetryTile(
-                icon: "display",
-                title: "GPU",
-                primary: s.gpuTemp > 0 ? "\(s.gpuTemp)°C" : "--",
-                primaryColor: tempColor(s.gpuTemp),
-                secondary: String(format: "%d%% · %.1fG", s.gpuUtil, s.vramUsedMB / 1024.0)
-            )
-            TelemetryTile(
-                icon: "fanblades.fill",
-                title: "双风扇",
-                primary: s.ecOK ? "\(s.fan1)" : "--",
-                primaryColor: .cyan,
-                secondary: s.ecOK ? "右 \(s.fan2) RPM" : "未连接"
-            )
-            TelemetryTile(
-                icon: "memorychip",
-                title: "内存",
-                primary: String(format: "%.1fG", s.memUsedGB),
-                primaryColor: .primary,
-                secondary: String(format: "/ %.0fG · %.1f", s.memTotalGB, s.load1)
-            )
+        return VStack(spacing: 6) {
+            HStack(spacing: 6) {
+                // 1. CPU: Temp + Live Frequency + Live Package Power + Active Cap
+                DetailedMetricCard(
+                    icon: "cpu",
+                    title: "CPU · 9955HX",
+                    badgeText: s.cpuWatts > 0 ? String(format: "%.1f W", s.cpuWatts) : "-- W",
+                    badgeColor: .indigo,
+                    primary: s.ecOK ? "\(s.cpuTemp)°C" : "--",
+                    primaryColor: tempColor(s.cpuTemp),
+                    secondaryHeadline: s.cpuMHz > 0 ? String(format: "%.2f GHz", s.cpuMHz / 1000.0) : "-- GHz",
+                    detailLeft: s.cppc.supported ? "上限 \(store.targetFreqLabel)" : "CPPC 未就绪",
+                    detailRight: "墙 \(store.targetPowerLabel)"
+                )
+
+                // 2. GPU: Temp + Live Core Clock (NVRM) + P-State + Mem Clock + Util/VRAM + Power status
+                DetailedMetricCard(
+                    icon: "display",
+                    title: "GPU · RTX 5060",
+                    badgeText: s.nvrmOK ? "\(s.gpuPStateLabel) · \(s.gpuUtil)%" : "\(s.gpuUtil)%",
+                    badgeColor: s.gpuPState == 0 ? .orange : .cyan,
+                    primary: s.gpuTemp > 0 ? "\(s.gpuTemp)°C" : "--",
+                    primaryColor: tempColor(s.gpuTemp),
+                    secondaryHeadline: s.gpuCoreMHz > 0 ? "\(s.gpuCoreMHz) MHz" : "-- MHz",
+                    detailLeft: s.gpuMemMHz > 0 ? "显存 \(s.gpuMemMHz)M · \(String(format: "%.1fG", s.vramUsedMB / 1024.0))" : String(format: "显存 %.1fG", s.vramUsedMB / 1024.0),
+                    detailRight: gpuPowerShortLabel(s)
+                )
+            }
+
+            HStack(spacing: 6) {
+                // 3. System / Total Power & Battery Electrical Telemetry
+                DetailedMetricCard(
+                    icon: s.onAC ? "bolt.fill" : "battery.75",
+                    title: s.onAC ? "整机功耗 · AC" : "整机功耗 · 电池实测",
+                    badgeText: powerCardBadge(s),
+                    badgeColor: s.onAC ? .green : .orange,
+                    primary: powerCardPrimary(s),
+                    primaryColor: s.systemTotalWatts != nil ? .orange : .primary,
+                    secondaryHeadline: powerCardSecondary(s),
+                    detailLeft: powerCardDetailLeft(s),
+                    detailRight: s.batteryVoltageV > 0 ? String(format: "%.2fV", s.batteryVoltageV) : "--V"
+                )
+
+                // 4. Dual Fans + System Memory & Load
+                DetailedMetricCard(
+                    icon: "fanblades.fill",
+                    title: "双风扇 · 系统",
+                    badgeText: s.fanManual ? "手动" : "自动",
+                    badgeColor: s.fanManual ? .cyan : .green,
+                    primary: s.ecOK ? "\(s.fan1)" : "--",
+                    primaryColor: .cyan,
+                    secondaryHeadline: s.ecOK ? "/ \(s.fan2) RPM" : "未连接",
+                    detailLeft: String(format: "内存 %.1f/%.0fG", s.memUsedGB, s.memTotalGB),
+                    detailRight: String(format: "负载 %.1f", s.load1)
+                )
+            }
         }
+    }
+
+    private func gpuPowerShortLabel(_ s: TelemetrySnapshot) -> String {
+        if let other = s.otherPlatformWatts {
+            return String(format: "余≈%.0fW", other)
+        }
+        return "功耗 N/A"
+    }
+
+    private func powerCardBadge(_ s: TelemetrySnapshot) -> String {
+        if let sysW = s.systemTotalWatts {
+            return String(format: "CPU %.0f%%", s.cpuWatts > 0 && sysW > 0 ? min(100, s.cpuWatts / sysW * 100) : 0)
+        }
+        if let chgW = s.chargeWatts {
+            return String(format: "充 +%.1fW", chgW)
+        }
+        return s.onAC ? "AC 满电" : "放电中"
+    }
+
+    private func powerCardPrimary(_ s: TelemetrySnapshot) -> String {
+        if let sysW = s.systemTotalWatts {
+            return String(format: "%.1fW", sysW)
+        }
+        if s.cpuWatts > 0 {
+            return String(format: "%.1fW+", s.cpuWatts)
+        }
+        return "--"
+    }
+
+    private func powerCardSecondary(_ s: TelemetrySnapshot) -> String {
+        if let other = s.otherPlatformWatts {
+            return String(format: "CPU %.0f + 余 %.0fW", s.cpuWatts, other)
+        }
+        if s.onAC {
+            return "仅CPU实测"
+        }
+        return String(format: "%.2fA", abs(s.batteryCurrentA))
+    }
+
+    private func powerCardDetailLeft(_ s: TelemetrySnapshot) -> String {
+        if let sysW = s.systemTotalWatts {
+            return String(format: "电池放电 %.2fA (%.1fW)", abs(s.batteryCurrentA), sysW)
+        }
+        if let chgW = s.chargeWatts {
+            return String(format: "充电 %.2fA (+%.1fW) · 墙插无传感器", s.batteryCurrentA, chgW)
+        }
+        return "8F06插电无总表 · 拔电实测整机"
     }
 
     private func tempColor(_ temp: Int) -> Color {
@@ -589,21 +663,31 @@ struct ZfanRootView: View {
             .clipShape(Capsule())
     }
 
-    // MARK: - Drawer 1: Real-time Sparklines
+    // MARK: - Drawer 1: Real-time Sparklines (6 Metrics)
 
     private var chartsDrawer: some View {
         CardContainer(padding: 9) {
-            VStack(spacing: 7) {
-                HStack(spacing: 7) {
+            VStack(spacing: 6) {
+                HStack(spacing: 6) {
                     SparklineCard(title: "CPU 温度", value: "\(store.snap.cpuTemp)°C",
                                   series: store.cpuTempHistory, maxVal: 100, color: .orange)
                     SparklineCard(title: "GPU 温度", value: "\(store.snap.gpuTemp)°C",
                                   series: store.gpuTempHistory, maxVal: 100, color: .red)
                 }
-                HStack(spacing: 7) {
-                    SparklineCard(title: "CPU 功耗", value: String(format: "%.1f W", store.snap.cpuWatts),
-                                  series: store.cpuPowerHistory, maxVal: 90, color: .indigo)
-                    SparklineCard(title: "平均转速", value: "\((store.snap.fan1 + store.snap.fan2)/2) RPM",
+                HStack(spacing: 6) {
+                    SparklineCard(title: "CPU 频率", value: store.snap.cpuMHz > 0 ? String(format: "%.2f GHz", store.snap.cpuMHz / 1000.0) : "--",
+                                  series: store.cpuFreqHistory, maxVal: 5500, color: .blue)
+                    SparklineCard(title: "GPU 核心频率", value: store.snap.gpuCoreMHz > 0 ? "\(store.snap.gpuCoreMHz) MHz" : "--",
+                                  series: store.gpuClockHistory, maxVal: 3000, color: .purple)
+                }
+                HStack(spacing: 6) {
+                    SparklineCard(
+                        title: store.snap.systemTotalWatts != nil ? "整机功耗 (电池)" : "CPU 封装功耗",
+                        value: store.snap.systemTotalWatts.map { String(format: "%.1f W", $0) } ?? String(format: "%.1f W", store.snap.cpuWatts),
+                        series: store.snap.systemTotalWatts != nil ? store.systemPowerHistory : store.cpuPowerHistory,
+                        maxVal: 100, color: .indigo
+                    )
+                    SparklineCard(title: "平均风扇转速", value: "\((store.snap.fan1 + store.snap.fan2)/2) RPM",
                                   series: store.fanRpmHistory, maxVal: 5500, color: .cyan)
                 }
             }
@@ -904,7 +988,7 @@ struct ZfanRootView: View {
                     healthPill("CPPC", ok: store.snap.cppc.supported)
                     healthPill("功耗墙", ok: store.snap.ecpl.supported)
                     Spacer()
-                    Text("Zfan 3.0.1 · MIT · xiaoyizpast")
+                    Text("Zfan 3.1.1 · MIT · xiaoyizpast")
                         .font(.system(size: 9.5))
                         .foregroundColor(.secondary)
                 }
@@ -968,36 +1052,68 @@ struct CardContainer<Content: View>: View {
     }
 }
 
-struct TelemetryTile: View {
+struct DetailedMetricCard: View {
     let icon: String
     let title: String
+    let badgeText: String
+    let badgeColor: Color
     let primary: String
     let primaryColor: Color
-    let secondary: String
+    let secondaryHeadline: String
+    let detailLeft: String
+    let detailRight: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 3) {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 4) {
                 Image(systemName: icon)
-                    .font(.system(size: 9))
+                    .font(.system(size: 9.5, weight: .semibold))
                     .foregroundColor(.secondary)
                 Text(title)
-                    .font(.system(size: 9.5, weight: .medium))
+                    .font(.system(size: 9.5, weight: .semibold))
                     .foregroundColor(.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 2)
+                Text(badgeText)
+                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .foregroundColor(badgeColor)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(badgeColor.opacity(0.14))
+                    .clipShape(Capsule())
+                    .lineLimit(1)
             }
-            Text(primary)
-                .font(.system(size: 15, weight: .bold, design: .monospaced))
-                .foregroundColor(primaryColor)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            Text(secondary)
-                .font(.system(size: 9, design: .monospaced))
-                .foregroundColor(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
+
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(primary)
+                    .font(.system(size: 16, weight: .bold, design: .monospaced))
+                    .foregroundColor(primaryColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Text(secondaryHeadline)
+                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                    .foregroundColor(.primary.opacity(0.9))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                Spacer(minLength: 0)
+            }
+
+            HStack(spacing: 4) {
+                Text(detailLeft)
+                    .font(.system(size: 8.8, design: .monospaced))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                Spacer(minLength: 2)
+                Text(detailRight)
+                    .font(.system(size: 8.8, weight: .medium, design: .monospaced))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6.5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -1005,7 +1121,7 @@ struct TelemetryTile: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.8)
+                .strokeBorder(Color.primary.opacity(0.075), lineWidth: 0.8)
         )
     }
 }

@@ -1,46 +1,34 @@
-# 实测状态记录
+# HP OMEN 16 (8F06) 当前进展与路线图（v2.0.0）
 
-测试环境：HP HyperX OMEN PRO 16（8F06）· Ryzen 9 9955HX · RTX 5060 Laptop ·
-macOS 26.7.3 (25G342) · OpenCore 1.0.9 · NullMoth 3.4.1
+- **最新验证系统**：macOS **26.7.3 Tahoe（25G342）** / Darwin 25.6.0
+- **引导器**：OpenCore **1.0.9**
+- **显卡驱动**：NullMoth NVIDIA **3.4.1**（Metal 4）
+- **实测覆盖显卡**：RTX 5060 Laptop（`@xiaoyizpast`）与 RTX 5070 Laptop（`@Game-5040`）
 
-| 项目 | 状态 | 验证方式 |
-|---|---|---|
-| 开机 / 引导 | ✅ | 正常进桌面 |
-| 显卡 Metal 4 | ✅ | `system_profiler SPDisplaysDataType` 显示 Metal 4 |
-| 内屏 2560×1600@240 | ✅ | 正常（`nvfbhidpi=1` 支持精细 HiDPI 缩放） |
-| 外接屏 1080p@300 | ✅ | 正常（扩展模式，支持 `nvfbvrr=1` VRR 与 `nvfbhdr=1` HDR10） |
-| Wi-Fi MT7925 | ✅ | **原生前端**：WTLWireless 0.15.5，CoreWLAN / `en1`，26.7.3（25G342） |
-| 蓝牙 MT7925 | ✅ | `State: On`、`THIRD_PARTY_DONGLE`、可配对 |
-| 音频输出 | ✅ | 内置扬声器有声（支持 BlackHole + CamillaDSP 10 段 EQ） |
-| 亮度调节 | ✅ | `AppleBacklightDisplay`，`NVRMBacklightHandler` |
-| 电池电量 | ✅ | 百分比/健康度正常 |
-| 交流电状态 | ✅ | 由 SSDT-AC 修正（EC `0x40` bit0） |
-| 触控板 | ✅ | 多指手势正常（`SYNA3533` / VoodooI2C 2.9.1） |
-| 键盘 | ✅ | 正常 |
-| 摄像头 | ✅ | UVC 正常 |
-| 有线网卡 | ✅ | RTL8111（3.0.4）正常 |
-| USB 网络共享 | ✅ | HoRNDIS 正常 |
-| 合盖模式 | ✅ | 外接屏时禁睡，合盖熄内屏（守护脚本） |
-| 内置麦克风 | ✅ | **已解决**：[Game-5040/acp6x-pdm-macos](https://github.com/Game-5040/acp6x-pdm-macos)（MIT）`ACPCapture.kext 0.1.0` + `ACPMicPlugin.driver`，CoreAudio `AMD ACP PDM Microphone`（2ch/48kHz，支持 Siri），实录验证 `peak=0.272 / rms=0.128` |
-| H.264 硬解 | ❌ | `VTIsHardwareDecodeSupported` 返回 NO（HEVC 为 YES） |
-| 风扇/温度 | ✅ | Zfan 2.4.0 + `ECFanPMIO 0.2`（EC `0x57/0xB7`、`0xB0–0xB3`） |
-| CPU 频率 / 功耗 / 限频 / 功耗墙 | ✅ | macOS 26.7.3 实测：`kern.cpufreq=4129`、`kern.cpupower=37.346`、`kern.cppc (min=37 max=135 epp=128)`、`kern.ecpl (ospl=45 ospt=45)` |
-| 固件更新 | ✅ 已屏蔽 | `MaxBIOSVersion=true` → `9999.999.999.999.999` |
-| 外接屏热插拔 | ⚠️ | 拔插后可能黑屏，重启恢复 |
-| 关机速度 | ⚠️ | 偶发 shutdown stall 报告 |
+## 已完成并双机验证
 
-## 复现命令
+- [x] **引导与多系统**：OpenCore 1.0.9、Windows 双系统（含 HP 8F06 `bootmgfw` 安全占位）、Ubuntu 三系统（`OpenLinuxBoot` + `Ext4Dxe`）
+- [x] **显示与高刷**：NullMoth 3.4.1 Metal 4 + 内屏 2560×1600@240Hz 真高刷 + Apple Retina HiDPI（`1440×900`..`2048×1280`@240Hz）+ 消除 Dock/台前调度掉帧与 Electron 闪烁
+- [x] **硬件背光 + 重启记忆**：`nvrmacpibl=1` + `BrightnessKeys` + `tools/brightness/` LaunchDaemon
+- [x] **网络与连续互通全家桶**：`WTLWireless 0.15.5` + AWDL（PR #17）+ `BlueToolFixup` + `LegionBtFix` + `BtLeDlFix` + `BtRpaFix` + `continuity-camera-caps`
+  - AirDrop 双向（30–45 MB/s）、通用控制、Apple Watch 解锁、有线/无线 Sidecar（无线 50–58 fps）、连续互通相机特效与无线桌上视角、iPhone 5 GHz 热点
+- [x] **内置双麦与 Siri**：`ACPCapture.kext` + `ACPMicPlugin.driver`（`@Game-5040/acp6x-pdm-macos`）
+- [x] **扬声器输出与系统级 EQ**：`NMXAudio` + 可选 BlackHole 2ch + CamillaDSP 10 段均衡器
+- [x] **散热、频率上限、功耗墙与实时遥测**：**Zfan 3.1.1** + `ECFanPMIO.kext`（CPPC `MSR 0xC00102B3`、EC `0x37/0x38`、NVRM 免 root GPU 频率/P-State、电池整机功耗、`nvmtl-boost` 自动联动、0.0% 后台空闲 CPU）
+- [x] **GPU 温度 SMC**：`GPUTemp.kext`（Blackwell THERM → `TG0D`/`TG0P`）
+- [x] **接 USB 关机断电**：`S5UsbKill.kext`（IOKit PM 树 `systemWillShutdown` 钩子）
+- [x] **电池与 AC 状态**：`ECEnabler` + `SMCBatteryManager` + `SSDT-AC.aml`
+- [x] **真实 CPU 名称**：关于本机显示 `AMD Ryzen 9 9955HX`
+- [x] **双端重构懒人图形向导**：全新 `installer/windows/安装与制作EFI（双击运行）.bat`（原生 WinForms GUI）、`installer/macos/一键部署与系统完善（双击运行）.command`（原生弹窗体检/一键满血/回滚）与单一清单 `tools/kexts.json`（旧版 `tools/*/get-efi.*` 已正式弃用）
 
-```bash
-# 显卡
-system_profiler SPDisplaysDataType | grep -E 'Chipset|Metal|Resolution'
+## 后续优化方向
 
-# 蓝牙
-system_profiler SPBluetoothDataType | head -14
+- [ ] `ECFanPMIO.kext` 增强：引入 30 秒心跳看门狗、`systemWillShutdown` 自动归还 EC 风扇与 CPPC 复位、`ec_read_stable` 脏读过滤（采纳 `docs/Zfan复用评估.md` 审计建议）
+- [ ] 跟进上游 `WTLWireless` PR #17 正式合入主线，使 `fetch-kexts.py` 无需手动编译即可直接获得完整 AWDL 二进制
+- [ ] 跟进 NullMoth 后续版本对 H.264 硬解与系统默认玻璃图标渲染残影的修复
 
-# 声卡
-system_profiler SPAudioDataType | grep -A4 ALC245
+## 硬件或架构级不可解项
 
-# 电池
-pmset -g batt
-```
+- **S3 睡眠**：HP 8F06 主板固件仅声明 Modern Standby (S0ix)，无硬件 S3 状态。
+- **AMD 9955HX 核显 / 混合显卡输出**：macOS 无正式 RDNA2 核显完整驱动，BIOS 请保持独显直连（Discrete）。
+- **独立 GPU 实时瓦数与插电整机功耗**：NullMoth 3.4.1 未编译 `PMGR_PWR_MONITOR_GET_STATUS` (`0x20802607`)，8F06 EC 无独立插电整机电流传感器（电池模式已有真实 `V × |A|` 整机功耗）。

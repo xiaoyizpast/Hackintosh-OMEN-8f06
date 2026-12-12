@@ -56,10 +56,22 @@ struct TelemetrySnapshot: Equatable {
     var gpuUtil = 0
     var load1 = 0.0
 
+    // Live NVRM Blackwell GPU Clocks & P-State
+    var nvrmOK = false
+    var gpuCoreMHz = 0
+    var gpuMemMHz = 0
+    var gpuPState = -1
+
     var cpuMHz = 0.0
     var cpuWatts = 0.0
     var onAC = true
     var batteryPct = -1
+    var batteryVoltageV = 0.0
+    var batteryCurrentA = 0.0
+    var batteryIsCharging = false
+    var systemTotalWatts: Double? = nil   // Exact real total system power on battery (V * |A|)
+    var chargeWatts: Double? = nil        // Exact real battery charging power on AC
+    var otherPlatformWatts: Double? = nil // systemTotalWatts - cpuWatts (GPU + display + board)
 
     var gpuBoostAvailable = false
     var gpuBoostOn = false
@@ -67,6 +79,10 @@ struct TelemetrySnapshot: Equatable {
     var cppc = CPPCState()
     var ecpl = ECPLState()
     var timestamp = Date()
+
+    var gpuPStateLabel: String {
+        gpuPState >= 0 ? "P\(gpuPState)" : "--"
+    }
 }
 
 struct CurvePoint: Identifiable, Equatable, Codable {
@@ -102,6 +118,9 @@ final class HardwareBridge {
     }()
 
     private var amdUC: io_connect_t = 0
+    private let nvrm = NVRMTelemetry()
+    private var lastValidCpuMHz: Double = 0.0
+    private var zeroCpuFreqStreak: Int = 0
 
     private init() {}
 
@@ -162,20 +181,30 @@ final class HardwareBridge {
         s.memUsedGB = usedGB
         s.memTotalGB = totalGB
 
-        // 3. GPU utilization & VRAM
-        let (util, vram) = readGPU()
-        s.gpuUtil = util
-        s.vramUsedMB = vram
+        // 3. GPU utilization, VRAM, and live NVRM clocks / P-State (only when panel open / detailed poll)
+        if includeSlowMetrics {
+            let (util, vram) = readGPU()
+            s.gpuUtil = util
+            s.vramUsedMB = vram
+            let gpuClk = nvrm.sample()
+            s.nvrmOK = gpuClk.available
+            s.gpuCoreMHz = gpuClk.coreMHz
+            s.gpuMemMHz = gpuClk.memMHz
+            s.gpuPState = gpuClk.pstate
+        }
 
         // 4. Load average
         var loads = [Double](repeating: 0, count: 3)
         getloadavg(&loads, 3)
         s.load1 = loads[0]
 
-        // 5. Battery & AC + NullMoth GPU Boost status
-        let (ac, pct) = readBattery()
-        s.onAC = ac
-        s.batteryPct = pct
+        // 5. Battery, AC, Voltage/Current/System Power & NullMoth GPU Boost status
+        let bat = readBatteryDetailed()
+        s.onAC = bat.onAC
+        s.batteryPct = bat.pct
+        s.batteryVoltageV = bat.voltageV
+        s.batteryCurrentA = bat.currentA
+        s.batteryIsCharging = bat.isCharging
         let (gbAvail, gbOn) = readGPUBoostStatus()
         s.gpuBoostAvailable = gbAvail
         s.gpuBoostOn = gbOn
@@ -186,12 +215,29 @@ final class HardwareBridge {
 
         // 7. Slow MSR sampling (50ms + 100ms in kernel, safe on background queue!)
         if includeSlowMetrics {
-            if let fStr = readSysctl("kern.cpufreq"), let f = Double(fStr) {
+            if let fStr = readSysctl("kern.cpufreq"), let f = Double(fStr), f > 100 {
                 s.cpuMHz = f
+                lastValidCpuMHz = f
+                zeroCpuFreqStreak = 0
+            } else {
+                // kern.cpufreq can transiently return 0 when APERF/MPERF migrates core during 50ms IODelay
+                zeroCpuFreqStreak += 1
+                s.cpuMHz = (zeroCpuFreqStreak <= 3) ? lastValidCpuMHz : 0.0
             }
-            if let wStr = readSysctl("kern.cpupower"), let w = Double(wStr) {
+            if let wStr = readSysctl("kern.cpupower"), let w = Double(wStr), w >= 0 {
                 s.cpuWatts = w
             }
+        }
+
+        // 8. Real System Total Power (on battery) / Charging Power (on AC)
+        let rawBatW = abs(s.batteryVoltageV * s.batteryCurrentA)
+        if !s.onAC && s.batteryCurrentA < -0.02 && rawBatW > 1.0 {
+            s.systemTotalWatts = rawBatW
+            if s.cpuWatts > 0 && rawBatW >= s.cpuWatts {
+                s.otherPlatformWatts = rawBatW - s.cpuWatts
+            }
+        } else if s.onAC && s.batteryIsCharging && s.batteryCurrentA > 0.02 && rawBatW > 0.5 {
+            s.chargeWatts = rawBatW
         }
 
         return s
@@ -238,23 +284,56 @@ final class HardwareBridge {
         return (util, vramMB)
     }
 
-    private func readBattery() -> (Bool, Int) {
-        var pct = -1
+    private struct BatteryMetrics {
+        var onAC: Bool = true
+        var pct: Int = -1
+        var voltageV: Double = 0.0
+        var currentA: Double = 0.0
+        var isCharging: Bool = false
+    }
+
+    private func readBatteryDetailed() -> BatteryMetrics {
+        var m = BatteryMetrics()
         if let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
            let list = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef] {
             for ps in list {
                 if let d = IOPSGetPowerSourceDescription(blob, ps)?.takeUnretainedValue() as? [String: Any],
                    let cap = d[kIOPSCurrentCapacityKey] as? Int,
                    let maxc = d[kIOPSMaxCapacityKey] as? Int, maxc > 0 {
-                    pct = cap * 100 / maxc
+                    m.pct = cap * 100 / maxc
                 }
             }
         }
-        var onAC = true
         if let t = IOPSGetProvidingPowerSourceType(nil)?.takeUnretainedValue() as? String {
-            onAC = (t == "AC Power")
+            m.onAC = (t == "AC Power")
         }
-        return (onAC, pct)
+
+        // Read real-time Voltage (mV) and signed InstantAmperage (mA) from AppleSmartBattery
+        let svc = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
+        if svc != 0 {
+            var props: Unmanaged<CFMutableDictionary>?
+            if IORegistryEntryCreateCFProperties(svc, &props, kCFAllocatorDefault, 0) == KERN_SUCCESS,
+               let dict = props?.takeRetainedValue() as? [String: Any] {
+                if let mv = dict["Voltage"] as? Int, mv > 0 {
+                    m.voltageV = Double(mv) / 1000.0
+                }
+                if let rawAmp = dict["InstantAmperage"] as? NSNumber {
+                    // IORegistry encodes signed 64-bit mA (negative when discharging on battery)
+                    let signedMa = rawAmp.int64Value
+                    m.currentA = Double(signedMa) / 1000.0
+                } else if let rawAmp = dict["Amperage"] as? NSNumber {
+                    m.currentA = Double(rawAmp.int64Value) / 1000.0
+                }
+                if let chg = dict["IsCharging"] as? Bool {
+                    m.isCharging = chg
+                }
+                if let ext = dict["ExternalConnected"] as? Bool {
+                    m.onAC = ext
+                }
+            }
+            IOObjectRelease(svc)
+        }
+        return m
     }
 
     func readCPPC() -> CPPCState {
@@ -602,7 +681,27 @@ final class HardwareBridge {
             hint: envOK ? nil : (appInApplications ? "可在设置中勾选「登录自启」；可选运行 setup.sh 安装 CLI 与开机守护" : "建议将 Zfan.app 拖入「应用程序 (/Applications)」目录运行")
         ))
 
-        // 9. NullMoth GPU Boost (optional)
+        // 9. NVRM GPU Clock & P-State Telemetry
+        let gpuSample = nvrm.sample()
+        if gpuSample.available {
+            items.append(SelfCheckItem(
+                id: "nvrm_clk",
+                title: "GPU 实时频率与 P-State (NVRM)",
+                status: .pass,
+                detail: "核心 \(gpuSample.coreMHz) MHz · 显存 \(gpuSample.memMHz) MHz · 档位 \(gpuSample.pstateLabel)",
+                hint: nil
+            ))
+        } else {
+            items.append(SelfCheckItem(
+                id: "nvrm_clk",
+                title: "GPU 实时频率与 P-State (NVRM)",
+                status: .warn,
+                detail: "未连接 NVRM PMUMON 接口",
+                hint: "仅 NullMoth NVIDIA 驱动支持实时读取 GPU 核心/显存频率"
+            ))
+        }
+
+        // 10. NullMoth GPU Boost (optional)
         let (gbAvail, gbOn) = readGPUBoostStatus()
         let hasBoostHelper = fm.isExecutableFile(atPath: "/usr/local/bin/zfan-gpuboost")
         if gbAvail {
