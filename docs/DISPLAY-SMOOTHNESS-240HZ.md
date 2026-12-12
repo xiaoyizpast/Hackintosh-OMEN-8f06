@@ -78,13 +78,7 @@ If animations suddenly start stuttering globally and Chromium/Electron apps (Ant
 
 ## One-Click Self-Check & Auto-Fix
 
-Run the built-in health check (no root required) to verify every item above:
-
-```bash
-bash installer/macos/omen-8f06-assistant.sh --check
-```
-
-Or double-click **`installer/macos/一键部署与系统完善（双击运行）.command`** and choose **「🩺 仅一键排障修复」** to automatically clean `nvrm610.conf` pitfalls and disable Dock magnification.
+Run `sudo bash tools/display-hidpi/install.sh` to apply the Display Override and disable Dock magnification, and verify `/Library/GPUBundles/nvmtl/nvrm610.conf` contains no experimental or sync flags.
 
 ### Golden Verified `boot-args` (macOS 26.7.3, Fixed 240Hz, Flicker-Free)
 
@@ -175,13 +169,7 @@ debug=0x100 keepsyms=1 -amfipassbeta -vi2c-force-polling revpatch=sbvmm,cpuname 
 
 ## 一键自动体检与排障
 
-无需 root 即可随时检查本机是否踩中以上任何雷区：
-
-```bash
-bash installer/macos/omen-8f06-assistant.sh --check
-```
-
-或在访达中直接双击 **`installer/macos/一键部署与系统完善（双击运行）.command`**，选择 **「🩺 仅一键排障修复」**，即可一键清理 `nvrm610.conf` 高危参数并关闭 Dock 放大动画。
+运行 `sudo bash tools/display-hidpi/install.sh` 即可写入 Display Override 并关闭 Dock 放大动画，同时确保 `/Library/GPUBundles/nvmtl/nvrm610.conf` 无实验性或同步参数。
 
 ### 实测最丝滑黄金 `boot-args`（macOS 26.7.3 · 固定 240Hz · 零闪烁）
 

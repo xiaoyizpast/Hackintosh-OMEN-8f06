@@ -58,9 +58,7 @@ Legacy scripts (`tools/windows/get-efi.ps1` and `tools/macos/get-efi.sh`) are of
 - **Windows (Zero CLI, Zero Python)**: Extract this repository and double-click:
   - **`installer\windows\安装与制作EFI（双击运行）.bat`**
   - Launches a native Windows Forms wizard with automatic 8F06 & USB detection, smart mirror fallback, automatic random `MacBookPro16,2` SMBIOS generation, non-destructive ESP updates (auto-backups full ESP, preserves `\EFI\Microsoft`), and HP `bootmgfw` safe shim mode.
-- **macOS (Native SwiftUI GUI App — Health Radar + One-Click Setup + Instant Rollback)**: After installing NullMoth NVIDIA **3.4.1** via [1401](https://github.com/nullmoth/1401), double-click in Finder:
-  - **`installer/macos/Macos setup tool.app`** (or **`installer/macos/一键部署与系统完善（双击运行）.command`**)
-  - Native 4-tab SwiftUI interface with 14-item Health & Pitfall Radar, One-Click Full Setup (inherits real SMBIOS, bundles `NullMothSafe.efi`), Desktop EFI + `RecoveryKit` export, One-Click Rollback, and built-in Pitfall Reference.
+- **macOS (Standalone Module Installers)**: After installing NullMoth NVIDIA **3.4.1** via [1401](https://github.com/nullmoth/1401), install modules individually (safe — does not overwrite your custom OpenCore `Misc -> Entries` boot menu; see **[installer/README.md](installer/README.md)**). The previous one-click macOS ESP app was recalled.
 - Standalone **Zfan 3.2.0** (`Zfan-3.2.0-macos.dmg`) is available on [Releases](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06/releases).
 
 ## 3. Repository Structure
@@ -148,7 +146,7 @@ Hackintosh-OMEN-8f06/
 v2.0.0 **彻底从零重构了 Windows 与 macOS 双端安装及完善程序**（原 `tools/windows/get-efi.ps1` 与 `tools/macos/get-efi.sh` 已正式标记 **已弃用**），全程图形化、零命令行、国内镜像自动容错、绝不破坏 Windows/Ubuntu 引导。详细说明见 **[installer/README.md](installer/README.md)**。
 
 - **Windows 端（双击图形向导，零 Python / 零命令行）**：解压本仓库后直接双击 **`installer\windows\安装与制作EFI（双击运行）.bat`**，支持自动检测 8F06 硬件与 U 盘、桌面生成 / 直写 U 盘 / 非破坏性写本机 ESP（自动整盘备份，100% 保留 `\EFI\Microsoft`）/ HP `bootmgfw` 安全兼容模式、国内镜像容错与自动随机 SMBIOS。
-- **macOS 端（原生 SwiftUI 图形界面 App：体检雷达 + 一键满血 + 急救回滚）**：通过 [NullMoth 1401](https://github.com/nullmoth/1401) 安装 NVIDIA 3.4.1 后，在访达直接双击 **`installer/macos/Macos setup tool.app`**（或双击 **`installer/macos/一键部署与系统完善（双击运行）.command`**），自带 14 项体检与防闪烁雷达、一键满血部署（自动继承真实 SMBIOS、附带 `NullMothSafe.efi`）、导出桌面 `EFI + RecoveryKit`、一键备份还原与 9 大避坑速查卡。
+- **macOS 端（各独立模块安全安装）**：通过 [NullMoth 1401](https://github.com/nullmoth/1401) 安装 NVIDIA 3.4.1 后，按 **[installer/README.md](installer/README.md)** 中的独立模块命令安装麦克风 / Zfan 3.2.0 / 240Hz HiDPI / 亮度记忆 / 相机特效（不会覆盖原有 OpenCore 双系统启动项；此前的一键 macOS ESP 图形工具已撤回）。
 - 独立图形安装包 **`Zfan-3.2.0-macos.dmg`** 可从 [Releases](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06/releases) 直接下载。
 
 ## 三、关键避坑速查（必看）

@@ -483,7 +483,7 @@ HP OMEN 16 (主板 8F06) macOS 26.7.3 装机 9 大必看避坑清单（完整实
 5. 【装完 NullMoth 首启卡 RTC 行（坑 6）】停在 RTC: Only single RAM bank (128 bytes) 是 NVRM 初始化 RTX 50，首次请耐心等满 2 分钟！若真卡死，开机选单可用已内置的 NullMothSafe.efi 急救项恢复。
 6. 【HP 8F06 引导套娃与 NO NAME（坑 8）】使用本向导「HP 8F06 无套娃强制兼容模式」会自动备份原版 bootmgfw-orig.efi 并写入 .contentVisibility 隐藏重复扫描项；同时避开 Windows 锁定 BCD 的备份报错。
 7. 【双系统时间差 8 小时（坑 9）】在「双系统与 U 盘避坑工具箱」点「一键修复双系统 8 小时时间差」即可。
-8. 【进 macOS 桌面后下一步】直接双击运行仓库内 installer/macos/Macos setup tool.app（或双击 .command），一键装齐内置双麦、Zfan 3.1.1、240Hz Retina HiDPI、亮度记忆、相机特效并自动清掉闪烁雷区！
+8. 【进 macOS 桌面后下一步】请参阅 installer/README.md 按需运行独立模块安装脚本（内置双麦、Zfan 3.2.0、240Hz HiDPI、亮度记忆、相机特效），不会覆盖你已配置好的 OpenCore 双系统引导项！
 "@
 $tabGuide.Controls.Add($txtGuide)
 

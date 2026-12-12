@@ -28,7 +28,7 @@ This directory collects utility scripts and native tools maintained by **@xiaoyi
 | [`windows/toggle-usb-esp.ps1`](windows/toggle-usb-esp.ps1) | Safely mount / restore removable USB hidden GPT ESP on Windows 10/11 (avoids VDS error) | @xiaoyizpast |
 | [`windows/grab-oc-logs.ps1`](windows/grab-oc-logs.ps1) | Extract `opencore-*.txt` / `panic-*.txt` logs from hidden USB ESP | @xiaoyizpast |
 | [`windows/get-efi.ps1`](windows/get-efi.ps1) | **[Deprecated]** Replaced by `installer/windows/安装与制作EFI（双击运行）.bat` | @xiaoyizpast |
-| [`macos/get-efi.sh`](macos/get-efi.sh) | **[Deprecated]** Replaced by `installer/macos/一键部署与系统完善（双击运行）.command` | @xiaoyizpast |
+| [`macos/get-efi.sh`](macos/get-efi.sh) | **[Deprecated]** See [`installer/README.md`](../installer/README.md) | @xiaoyizpast |
 
 ---
 
@@ -60,4 +60,4 @@ This directory collects utility scripts and native tools maintained by **@xiaoyi
 | [`windows/toggle-usb-esp.ps1`](windows/toggle-usb-esp.ps1) | 安全挂载 / 还原 Win10/11 下可移动 U 盘隐藏 GPT ESP（避开 VDS 报错） | @xiaoyizpast |
 | [`windows/grab-oc-logs.ps1`](windows/grab-oc-logs.ps1) | 从隐藏 U 盘 ESP 提取 `opencore-*.txt` / `panic-*.txt` 排障日志 | @xiaoyizpast |
 | [`windows/get-efi.ps1`](windows/get-efi.ps1) | **[已弃用 / Deprecated]** 请改用 `installer/windows/安装与制作EFI（双击运行）.bat` | @xiaoyizpast |
-| [`macos/get-efi.sh`](macos/get-efi.sh) | **[已弃用 / Deprecated]** 请改用 `installer/macos/一键部署与系统完善（双击运行）.command` | @xiaoyizpast |
+| [`macos/get-efi.sh`](macos/get-efi.sh) | **[已弃用 / Deprecated]** 请参阅 [`installer/README.md`](../installer/README.md) | @xiaoyizpast |
