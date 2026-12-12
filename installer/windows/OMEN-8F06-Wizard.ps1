@@ -748,15 +748,37 @@ $runDeploy = {
             New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
 
             if ($stype -eq "github_release") {
-                $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$($src.repo)/releases/latest" -Headers (Get-GitHubHeaders)
-                $zips = @($rel.assets | Where-Object { $_.name -like "*.zip" })
-                $asset = ($zips | Where-Object { $_.name -match "RELEASE" -and $_.name -notmatch "DEBUG" } | Select-Object -First 1)
-                if (-not $asset) { $asset = ($zips | Where-Object { $_.name -notmatch "DEBUG" } | Select-Object -First 1) }
-                if (-not $asset) { $asset = ($zips | Select-Object -First 1) }
-                Invoke-SmartDownload $asset.browser_download_url $zipFile $mirrorPref { param($m,$c) Add-Log $m $c }
+                $dlUrl = $null; $tagLabel = "pinned"
+                # 1. Zero-API web redirect + expanded_assets (avoids 60/hr api.github.com 403 rate limit)
+                try {
+                    $req = [System.Net.HttpWebRequest]::Create("https://github.com/$($src.repo)/releases/latest")
+                    $req.AllowAutoRedirect = $true; $req.Timeout = 15000; $req.UserAgent = "OMEN-8F06-WinWizard/2.1"
+                    $resp = $req.GetResponse(); $finalUrl = $resp.ResponseUri.AbsoluteUri; $resp.Close()
+                    if ($finalUrl -match "/releases/tag/([^/?#]+)") {
+                        $tagLabel = $Matches[1]
+                        $html = (Invoke-WebRequest -Uri "https://github.com/$($src.repo)/releases/expanded_assets/$tagLabel" -UseBasicParsing -TimeoutSec 15).Content
+                        $ms = [regex]::Matches($html, 'href="(/' + [regex]::Escape($src.repo) + '/releases/download/[^"]+\.zip)"')
+                        $urls = @($ms | ForEach-Object { "https://github.com" + $_.Groups[1].Value } | Select-Object -Unique)
+                        $dlUrl = ($urls | Where-Object { $_ -match "RELEASE" -and $_ -notmatch "DEBUG" } | Select-Object -First 1)
+                        if (-not $dlUrl) { $dlUrl = ($urls | Where-Object { $_ -notmatch "DEBUG" } | Select-Object -First 1) }
+                        if (-not $dlUrl) { $dlUrl = ($urls | Select-Object -First 1) }
+                    }
+                } catch {}
+                # 2. Fallback to verified pinned URL in tools/kexts.json (never hits API rate limit)
+                if (-not $dlUrl -and $src.PSObject.Properties.Name -contains "fallback_url" -and $src.fallback_url) {
+                    $dlUrl = $src.fallback_url; $tagLabel = "pinned"
+                }
+                if (-not $dlUrl) {
+                    $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$($src.repo)/releases/latest" -Headers (Get-GitHubHeaders)
+                    $zips = @($rel.assets | Where-Object { $_.name -like "*.zip" })
+                    $asset = ($zips | Where-Object { $_.name -match "RELEASE" -and $_.name -notmatch "DEBUG" } | Select-Object -First 1)
+                    if (-not $asset) { $asset = ($zips | Select-Object -First 1) }
+                    $dlUrl = $asset.browser_download_url; $tagLabel = $rel.tag_name
+                }
+                Invoke-SmartDownload $dlUrl $zipFile $mirrorPref { param($m,$c) Add-Log $m $c }
                 Expand-Archive -Path $zipFile -DestinationPath $extractDir -Force
                 Copy-KextsFromDir $extractDir $wanted $stageKexts
-                Add-Log "  [OK] $($src.label) [$($rel.tag_name)] -> $($wanted -join ', ')" "Green"
+                Add-Log "  [OK] $($src.label) [$tagLabel] -> $($wanted -join ', ')" "Green"
             } elseif ($stype -eq "direct_url") {
                 Invoke-SmartDownload $src.url $zipFile $mirrorPref { param($m,$c) Add-Log $m $c }
                 Expand-Archive -Path $zipFile -DestinationPath $extractDir -Force

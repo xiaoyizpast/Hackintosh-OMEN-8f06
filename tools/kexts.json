@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "description": "HP OMEN 16 (8F06) macOS 26.7.3 unified kext manifest — single source of truth for Windows PowerShell and macOS deploy scripts.",
+  "description": "HP OMEN 16 (8F06) macOS 26.7.3 unified kext manifest — zero-API-limit resolution with verified official fallback URLs.",
   "profiles": {
     "minimal": [
       "Lilu.kext",
@@ -49,6 +49,7 @@
       "label": "Lilu",
       "type": "github_release",
       "repo": "acidanthera/Lilu",
+      "fallback_url": "https://github.com/acidanthera/Lilu/releases/download/1.7.2/Lilu-1.7.2-RELEASE.zip",
       "kexts": ["Lilu.kext"],
       "license": "BSD-3-Clause"
     },
@@ -73,6 +74,7 @@
       "label": "VirtualSMC + SMCBatteryManager",
       "type": "github_release",
       "repo": "acidanthera/VirtualSMC",
+      "fallback_url": "https://github.com/acidanthera/VirtualSMC/releases/download/1.3.8/VirtualSMC-1.3.8-RELEASE.zip",
       "kexts": ["VirtualSMC.kext", "SMCBatteryManager.kext"],
       "license": "BSD-3-Clause"
     },
@@ -81,6 +83,7 @@
       "label": "WhateverGreen",
       "type": "github_release",
       "repo": "acidanthera/WhateverGreen",
+      "fallback_url": "https://github.com/acidanthera/WhateverGreen/releases/download/1.7.1/WhateverGreen-1.7.1-RELEASE.zip",
       "kexts": ["WhateverGreen.kext"],
       "license": "BSD-3-Clause"
     },
@@ -89,6 +92,7 @@
       "label": "BrightnessKeys",
       "type": "github_release",
       "repo": "acidanthera/BrightnessKeys",
+      "fallback_url": "https://github.com/acidanthera/BrightnessKeys/releases/download/1.0.3/BrightnessKeys-1.0.3-RELEASE.zip",
       "kexts": ["BrightnessKeys.kext"],
       "license": "BSD-3-Clause"
     },
@@ -97,6 +101,7 @@
       "label": "NVMeFix",
       "type": "github_release",
       "repo": "acidanthera/NVMeFix",
+      "fallback_url": "https://github.com/acidanthera/NVMeFix/releases/download/1.1.3/NVMeFix-1.1.3-RELEASE.zip",
       "kexts": ["NVMeFix.kext"],
       "license": "BSD-3-Clause"
     },
@@ -105,6 +110,7 @@
       "label": "RestrictEvents",
       "type": "github_release",
       "repo": "acidanthera/RestrictEvents",
+      "fallback_url": "https://github.com/acidanthera/RestrictEvents/releases/download/1.1.6/RestrictEvents-1.1.6-RELEASE.zip",
       "kexts": ["RestrictEvents.kext"],
       "license": "BSD-3-Clause"
     },
@@ -113,6 +119,7 @@
       "label": "ECEnabler",
       "type": "github_release",
       "repo": "1Revenger1/ECEnabler",
+      "fallback_url": "https://github.com/1Revenger1/ECEnabler/releases/download/1.0.6/ECEnabler-1.0.6-RELEASE.zip",
       "kexts": ["ECEnabler.kext"],
       "license": "BSD-3-Clause"
     },
@@ -121,6 +128,7 @@
       "label": "RealtekRTL8111",
       "type": "github_release",
       "repo": "Mieze/RTL8111_driver_for_OS_X",
+      "fallback_url": "https://github.com/Mieze/RTL8111_driver_for_OS_X/releases/download/v3.0.0/RealtekRTL8111-V3.0.0.zip",
       "kexts": ["RealtekRTL8111.kext"],
       "license": "GPL-2.0"
     },
@@ -129,6 +137,7 @@
       "label": "USBToolBox + UTBDefault",
       "type": "github_release",
       "repo": "USBToolBox/kext",
+      "fallback_url": "https://github.com/USBToolBox/kext/releases/download/1.2.0/USBToolBox-1.2.0-RELEASE.zip",
       "kexts": ["USBToolBox.kext", "UTBDefault.kext"],
       "license": "BSD-3-Clause"
     },
@@ -137,6 +146,7 @@
       "label": "VoodooI2C + VoodooI2CHID (GPL-3.0)",
       "type": "github_release",
       "repo": "VoodooI2C/VoodooI2C",
+      "fallback_url": "https://github.com/VoodooI2C/VoodooI2C/releases/download/v2.9.1/VoodooI2C-2.9.1-RELEASE.zip",
       "kexts": ["VoodooI2C.kext", "VoodooI2CHID.kext"],
       "license": "GPL-3.0"
     },
@@ -145,6 +155,7 @@
       "label": "VoodooPS2Controller",
       "type": "github_release",
       "repo": "acidanthera/VoodooPS2",
+      "fallback_url": "https://github.com/acidanthera/VoodooPS2/releases/download/2.3.7/VoodooPS2Controller-2.3.7-RELEASE.zip",
       "kexts": ["VoodooPS2Controller.kext"],
       "license": "GPL-2.0"
     },
@@ -153,6 +164,7 @@
       "label": "WTLWireless (MT7925 Wi-Fi + Native + BT)",
       "type": "github_release",
       "repo": "watchthelight-labs/WTLWireless",
+      "fallback_url": "https://github.com/watchthelight-labs/WTLWireless/releases/download/0.15.5/WTLWireless-0.15.5-RELEASE.zip",
       "kexts": ["WTLWireless.kext"],
       "license": "ISC"
     },
@@ -161,6 +173,7 @@
       "label": "BlueToolFixup (BrcmPatchRAM, GPL-2.0)",
       "type": "github_release",
       "repo": "acidanthera/BrcmPatchRAM",
+      "fallback_url": "https://github.com/acidanthera/BrcmPatchRAM/releases/download/2.7.2/BrcmPatchRAM-2.7.2-RELEASE.zip",
       "kexts": ["BlueToolFixup.kext"],
       "license": "GPL-2.0"
     },
@@ -179,6 +192,7 @@
       "label": "BtRpaFix (Apple Watch & Continuity RPA, KSLengYu)",
       "type": "github_release",
       "repo": "KSLengYu/BtRpaFix-kext",
+      "fallback_url": "https://github.com/KSLengYu/BtRpaFix-kext/releases/download/v0.2.0/BtRpaFix-0.2.0-RELEASE.zip",
       "kexts": ["BtRpaFix.kext"],
       "license": "MIT"
     },
@@ -188,6 +202,7 @@
       "type": "local_or_release",
       "local_path": "mic/ACPCapture.kext",
       "repo": "Game-5040/acp6x-pdm-macos",
+      "fallback_url": "https://github.com/Game-5040/acp6x-pdm-macos/releases/download/v1.0.0/acp6x-pdm-1.0.0.zip",
       "kexts": ["ACPCapture.kext"],
       "license": "MIT"
     },
@@ -196,6 +211,7 @@
       "label": "S5UsbKill (USB Shutdown Fix, Game-5040)",
       "type": "github_release",
       "repo": "Game-5040/s5usbkill-macos",
+      "fallback_url": "https://github.com/Game-5040/s5usbkill-macos/releases/download/v1.0.0/S5UsbKill-1.0.0.zip",
       "kexts": ["S5UsbKill.kext"],
       "license": "MIT"
     },
@@ -204,6 +220,7 @@
       "label": "GPUTemp (RTX 50 Blackwell SMC TG0D/TG0P, Game-5040)",
       "type": "github_release",
       "repo": "Game-5040/gputemp-macos",
+      "fallback_url": "https://github.com/Game-5040/gputemp-macos/releases/download/v1.0.0/GPUTemp-1.0.0.zip",
       "kexts": ["GPUTemp.kext"],
       "license": "MIT"
     },
