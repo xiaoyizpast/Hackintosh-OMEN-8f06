@@ -22,10 +22,10 @@ Extract the repository and double-click:
   - One-click **Mount / Unmount Hidden USB GPT ESP** & **Grab OpenCore / Panic Logs to Desktop**.
 - **Tab 3 — Built-in 9-Pitfall Pre-Flight Checklist**.
 
-## 2. macOS — Native SwiftUI GUI App (`OMEN 8F06 Setup.app`)
+## 2. macOS — Native SwiftUI GUI App (`Macos setup tool.app`)
 
 Double-click directly in Finder (no Xcode or Command Line Tools required):
-- 👉 **`installer/macos/OMEN 8F06 Setup.app`** (or double-click **`installer/macos/一键部署与系统完善（双击运行）.command`**)
+- 👉 **`installer/macos/Macos setup tool.app`** (or double-click **`installer/macos/一键部署与系统完善（双击运行）.command`**)
 - Source code: [`installer/macos/app/SetupApp.swift`](macos/app/SetupApp.swift) · Rebuild script: `bash installer/macos/build-app.sh`
 
 **4-Tab Native SwiftUI Interface**:
@@ -62,10 +62,10 @@ See [`installer/recovery-kit/README.md`](recovery-kit/README.md) — contains `W
   - 一键安全 **挂载 / 卸载 U 盘隐藏 GPT ESP** 与 **提取 OpenCore / Panic 排障日志至桌面**。
 - **标签页 3 — 📖 装机 9 大避坑速查清单**。
 
-## 二、macOS 端：原生 SwiftUI 图形界面 App（`OMEN 8F06 Setup.app`）
+## 二、macOS 端：原生 SwiftUI 图形界面 App（`Macos setup tool.app`）
 
 在访达（Finder）中直接双击打开（免 Xcode、免装 Command Line Tools）：
-- 👉 **`installer/macos/OMEN 8F06 Setup.app`**（或双击 **`installer/macos/一键部署与系统完善（双击运行）.command`**）
+- 👉 **`installer/macos/Macos setup tool.app`**（或双击 **`installer/macos/一键部署与系统完善（双击运行）.command`**）
 - 源码位于 [`installer/macos/app/SetupApp.swift`](macos/app/SetupApp.swift)，可随时运行 `bash installer/macos/build-app.sh` 重新编译。
 
 **四页现代原生 SwiftUI 窗口**：

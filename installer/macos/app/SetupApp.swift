@@ -261,10 +261,10 @@ struct ContentView: View {
             // Left Sidebar
             VStack(alignment: .leading, spacing: 8) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("OMEN 8F06")
-                        .font(.system(size: 18, weight: .bold))
-                    Text("macOS 26.7.3 避坑助手")
-                        .font(.system(size: 11))
+                    Text("Macos setup tool")
+                        .font(.system(size: 16, weight: .bold))
+                    Text("HP OMEN 16 (8F06) · 26.7.3")
+                        .font(.system(size: 10.5))
                         .foregroundColor(.secondary)
                 }
                 .padding(.horizontal, 14)
@@ -604,7 +604,7 @@ struct OMENSetupMainApp: App {
         NSApplication.shared.activate(ignoringOtherApps: true)
     }
     var body: some Scene {
-        WindowGroup("HP OMEN 16 (8F06) · macOS 26.7.3 避坑部署与完善助手") {
+        WindowGroup("Macos setup tool — HP OMEN 16 (8F06)") {
             ContentView()
         }
         .windowResizability(.contentMinSize)
