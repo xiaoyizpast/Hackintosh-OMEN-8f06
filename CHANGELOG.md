@@ -4,6 +4,15 @@
 
 # Changelog
 
+## v2.2.0 (2026-12-13) — Fixed `Macos setup tool` + Multi-OS Auto-Detection for OpenCore
+
+- **Fixed ESP Upgrade Bug & Re-released `Macos setup tool.app` (v2.2.0)**:
+  - Upgrading internal ESP now strictly preserves existing `Misc -> Entries`, `Misc -> BlessOverride`, real SMBIOS, AWDL-enabled `WTLWireless.kext` (`WTLWirelessAwdlIf`), and custom `UTBMap.kext`.
+- **New Multi-OS Auto-Detector (`installer/macos/detect-os-entries.py`) & Dedicated GUI Tab**:
+  - Derives byte-exact UEFI DevicePaths (`PciRoot/Pci/NVMe|Sata/HD(GPT)/...`) natively from macOS IORegistry.
+  - Auto-detects **macOS**, **Windows** (prefers `bootmgfw-orig.efi` and rejects OpenCore shims to prevent boot menu loops), and **Linux** (Ubuntu, Fedora, Arch, Debian, Manjaro, openSUSE, Pop!_OS, NixOS, systemd-boot, rEFInd), merging deduplicated entries into OpenCore `Misc -> Entries`.
+- **Self-Contained `Macos-setup-tool-2.2.0-macos.dmg`**: Bundles `Zfan 3.2.0`, zero-API-rate-limit `fetch-kexts.py`, user-scoped `continuity-camera-caps`/Dock fixes, `RecoveryKit`, and all bilingual pitfall guides.
+
 ## v2.1.1 (2026-12-12) — Zfan 3.2.0 Multi-GPU Auto-Detection (RTX 5060 / 5070 / 5070 Ti / 5080 / 5090)
 
 - **Zfan 3.2.0 (`Zfan-3.2.0-macos.dmg`)**:
@@ -54,6 +63,15 @@
 <a id="简体中文"></a>
 
 # 更新日志（CHANGELOG）
+
+## v2.2.0（2026-12-13）— 修复 `Macos setup tool` 并新增全盘多操作系统检测写入 OpenCore
+
+- **彻底修复升级 ESP 丢失 Windows 启动项与覆盖 AWDL 网卡的 bug，重新发布 `Macos setup tool.app`（v2.2.0）**：
+  - 升级内置 ESP 前强制保留原有 `Misc -> Entries`、`Misc -> BlessOverride`、真实 SMBIOS、已安装的 AWDL 版 `WTLWireless.kext`（含 `WTLWirelessAwdlIf`）与用户自定义 `UTBMap.kext`。
+- **全新全盘多系统 UEFI 自动检测引擎（`installer/macos/detect-os-entries.py`）与独立图形标签页**：
+  - 直接通过 macOS IORegistry 精确推导 NVMe/SATA + GPT 分区的标准 UEFI DevicePath（`PciRoot/Pci/NVMe|Sata/HD(GPT)/...`）。
+  - 自动检测 **macOS**、**Windows**（优先 `bootmgfw-orig.efi`，校验排除 OpenCore 占位防套娃）与 **Ubuntu / Fedora / Arch / Debian / Manjaro / openSUSE / Pop!_OS / NixOS / systemd-boot / rEFInd**，自动去重写入 OpenCore `Misc -> Entries` 并配置 `.contentVisibility = Disabled` 防重复。
+- **自包含安装包 `Macos-setup-tool-2.2.0-macos.dmg`**：内置 `Zfan 3.2.0`、零 API 403 限流驱动拉取、`$SUDO_USER` 权限隔离、`RecoveryKit` 与全部双语文档。
 
 ## v2.1.1（2026-12-12）— Zfan 3.2.0 全系 RTX 50 GPU 自动识别与多机型适配
 

@@ -58,7 +58,7 @@ Legacy scripts (`tools/windows/get-efi.ps1` and `tools/macos/get-efi.sh`) are of
 - **Windows (Zero CLI, Zero Python)**: Extract this repository and double-click:
   - **`installer\windows\安装与制作EFI（双击运行）.bat`**
   - Launches a native Windows Forms wizard with automatic 8F06 & USB detection, smart mirror fallback, automatic random `MacBookPro16,2` SMBIOS generation, non-destructive ESP updates (auto-backups full ESP, preserves `\EFI\Microsoft`), and HP `bootmgfw` safe shim mode.
-- **macOS (Standalone Module Installers)**: After installing NullMoth NVIDIA **3.4.1** via [1401](https://github.com/nullmoth/1401), install modules individually (safe — does not overwrite your custom OpenCore `Misc -> Entries` boot menu; see **[installer/README.md](installer/README.md)**). The previous one-click macOS ESP app was recalled.
+- **macOS (Native SwiftUI App — `Macos setup tool.app` v2.2.0)**: Download **`Macos-setup-tool-2.2.0-macos.dmg`** from [Releases](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06/releases) or double-click **`installer/macos/Macos setup tool.app`**. Features 14-item Health & Anti-Pitfall Radar, **Multi-OS Auto-Detection & OpenCore Boot Entries** (auto-detects Windows `bootmgfw-orig.efi`/`bootmgfw.efi` & Ubuntu/Linux with exact UEFI DevicePaths; preserves existing `Misc.Entries`, AWDL Wi-Fi, `UTBMap`, and real SMBIOS), One-Click Full Setup (bundles `Zfan 3.2.0`), and One-Click Rollback. See **[installer/README.md](installer/README.md)**.
 - Standalone **Zfan 3.2.0** (`Zfan-3.2.0-macos.dmg`) is available on [Releases](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06/releases).
 
 ## 3. Repository Structure
@@ -146,7 +146,7 @@ Hackintosh-OMEN-8f06/
 v2.0.0 **彻底从零重构了 Windows 与 macOS 双端安装及完善程序**（原 `tools/windows/get-efi.ps1` 与 `tools/macos/get-efi.sh` 已正式标记 **已弃用**），全程图形化、零命令行、国内镜像自动容错、绝不破坏 Windows/Ubuntu 引导。详细说明见 **[installer/README.md](installer/README.md)**。
 
 - **Windows 端（双击图形向导，零 Python / 零命令行）**：解压本仓库后直接双击 **`installer\windows\安装与制作EFI（双击运行）.bat`**，支持自动检测 8F06 硬件与 U 盘、桌面生成 / 直写 U 盘 / 非破坏性写本机 ESP（自动整盘备份，100% 保留 `\EFI\Microsoft`）/ HP `bootmgfw` 安全兼容模式、国内镜像容错与自动随机 SMBIOS。
-- **macOS 端（各独立模块安全安装）**：通过 [NullMoth 1401](https://github.com/nullmoth/1401) 安装 NVIDIA 3.4.1 后，按 **[installer/README.md](installer/README.md)** 中的独立模块命令安装麦克风 / Zfan 3.2.0 / 240Hz HiDPI / 亮度记忆 / 相机特效（不会覆盖原有 OpenCore 双系统启动项；此前的一键 macOS ESP 图形工具已撤回）。
+- **macOS 端（原生 SwiftUI 图形界面 App：`Macos setup tool.app` v2.2.0）**：从 [Releases](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06/releases) 下载 **`Macos-setup-tool-2.2.0-macos.dmg`** 拖入「应用程序」或直接双击仓库内 **`installer/macos/Macos setup tool.app`**。内置 14 项体检与防闪烁雷达、**全盘多操作系统检测并自动写入 OpenCore 引导项**（精确推导 Windows `bootmgfw-orig.efi`/`bootmgfw.efi` 与 Ubuntu/Linux 的 UEFI DevicePath，100% 保留原有 `Misc.Entries`、AWDL 网卡、`UTBMap` 与真实 SMBIOS）、一键部署（内置 `Zfan 3.2.0`）与一键回滚。详见 **[installer/README.md](installer/README.md)**。
 - 独立图形安装包 **`Zfan-3.2.0-macos.dmg`** 可从 [Releases](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06/releases) 直接下载。
 
 ## 三、关键避坑速查（必看）
