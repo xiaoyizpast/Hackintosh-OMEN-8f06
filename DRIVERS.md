@@ -46,7 +46,9 @@ See **[CREDITS.md](CREDITS.md)** for full authorship and upstream repository lin
 | **Zfan 3.1.1** | Releases DMG or `sudo bash zfan/setup.sh` | Fan / CPPC / EC PL / rootless NVRM GPU telemetry / GPU Boost |
 | **240Hz HiDPI Display Override** | `sudo bash tools/display-hidpi/install.sh` | Unlocks `1440×900`..`2048×1280` @ 240Hz Retina scaling |
 | **Backlight Persistence** | `sudo bash tools/brightness/install.sh` | LaunchDaemon saving & restoring panel brightness across reboots |
-| **Continuity Camera Caps** | `sudo bash drivers/continuity-camera-caps/src/install.sh` | Unlocks video effects & wireless Desk View |
+| **Continuity Camera Caps (v1.1)** | `bash drivers/continuity-camera-caps/src/install.sh` (no `sudo`) | Process-allowlisted `caps.dylib` + Metal pre-init; unlocks Continuity Camera, effects & Wireless Desk View |
+| **Sidecar Display Fit Daemon** | `bash drivers/sidecar-fit-macos/src/install.sh` (no `sudo`, no reboot) | Faceless AppKit `--watch` daemon fixing Sidecar `2560×1440` letterboxing & Sidebar/Touch Bar `1x1 bounds` permanent blur |
+| **Sidecar Hardware NVENC 420** | NullMoth 3.4.1 `NVMTL_NVENCVT=1` + `SidecarFix-NV` (`SIDECARFIX_MODE=420`, dynamic `*hevc*nvenc*` EncoderID) | Replaces CPU x264 with 60 fps Blackwell hardware HEVC 420 (~6 ms/frame, 0% drop) |
 | **10-Band Speaker EQ** | `sudo bash audio/install.sh` | BlackHole 2ch + CamillaDSP 10-band EQ |
 
 ---
@@ -97,5 +99,7 @@ See **[CREDITS.md](CREDITS.md)** for full authorship and upstream repository lin
 | **Zfan 3.1.1** | Releases DMG 或 `sudo bash zfan/setup.sh` | 风扇 / CPPC / EC 功耗墙 / NVRM 实时 GPU 遥测 / GPU Boost 联动 |
 | **240Hz HiDPI Display Override** | `sudo bash tools/display-hidpi/install.sh` | 解锁 `1440×900`..`2048×1280` @ 240Hz Retina 缩放 |
 | **硬件背光重启记忆** | `sudo bash tools/brightness/install.sh` | LaunchDaemon 自动保存与恢复内屏亮度 |
-| **连续互通相机特效垫片** | `sudo bash drivers/continuity-camera-caps/src/install.sh` | 解锁相机人像/影室光特效与无线桌上视角 |
+| **连续互通相机垫片 (v1.1)** | `bash drivers/continuity-camera-caps/src/install.sh`（免 `sudo`） | 进程白名单版 `caps.dylib` + Metal 同步预热，解锁连续互通相机、人像/影室光特效与无线桌上视角 |
+| **随航虚拟屏自愈守护** | `bash drivers/sidecar-fit-macos/src/install.sh`（免 `sudo`、免重启） | 无界面 AppKit `--watch` 守护，秒级修复随航 `2560×1440` 黑边及边栏/触控栏 `1x1 bounds` 永久模糊 |
+| **随航硬件 NVENC 420 编码** | NullMoth 3.4.1 `NVMTL_NVENCVT=1` + `SidecarFix-NV`（`SIDECARFIX_MODE=420`，动态匹配 `*hevc*nvenc*`） | 替代高占用 x264 软编，实现 60 fps 硬件 HEVC 420（约 6 ms/帧、零掉帧） |
 | **扬声器 10 段 EQ** | `sudo bash audio/install.sh` | BlackHole 2ch + CamillaDSP 10 段系统级均衡器 |

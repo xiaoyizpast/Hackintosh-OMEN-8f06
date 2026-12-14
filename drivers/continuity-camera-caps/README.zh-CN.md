@@ -1,17 +1,10 @@
-> **English-first bilingual version / 英语前置双语主文档**: [`README.md`](README.md)
-
 # Continuity Camera Capability Shim
 
 [English](README.md)
 
 让黑苹果（无 T2 / 非 Apple Silicon）在 macOS 26 上启用 **连续互通相机（Continuity Camera）** 的用户态补丁。适用于 iPhone 已被识别为相机、但视频永远出不来的机器。
 
-> **TL;DR** — On hackintoshes where `VCHardwareSettingsMac` reports the remote-camera
-> capability bits as 0, AVConference cannot negotiate the remote camera
-> (`AVCMediaStreamNegotiatorSettings mode=3` fails). This shim swizzles those five
-> getters to `YES` inside `ContinuityCaptureAgent` and `avconferenced`.
-> QuickTime and FaceTime then work over both USB and AWDL. No kext, no SIP change
-> for the shim itself; needs AMFI relaxed (typical OpenCore hackintosh setup).
+> **TL;DR** — 在 `VCHardwareSettingsMac` 把远程相机能力位报成 0 的黑苹果上，AVConference 无法协商远程相机（`mode=3` 报 `32033`）。本垫片**仅在白名单进程**（`ContinuityCaptureAgent` / `avconferenced` / `SidecarDisplayAgent`）内将 5 个能力位 swizzle 为 `YES`，其余 GUI 进程直接返回不污染。QuickTime、Photo Booth、FaceTime、**人像/影室光特效**与**无线桌上视角**在 USB 和 AWDL 下均可正常工作；无需 kext，不碰系统分区，仅需放宽 AMFI。
 
 ---
 
@@ -58,11 +51,12 @@ isRemoteCameraSenderSupported / canDoHEVC / canDoHiDefEncoding /
 isGVAEncoderAvailable / supports1080pEncoding  ->  YES
 ```
 
-两个关键细节：
+三个关键细节：
 
 1. **必须在构造函数里同步安装**。放在 `dispatch_after`（哪怕 1.2 秒）里会赶不上 AVConference 的能力查询，表现为“补丁装了但还是 32033”。
-2. **要注入两个进程**：
-   - `ContinuityCaptureAgent`：负责连续互通相机的协商与 CMIO provider（QuickTime / Photo Booth / 大多数 App）；
+2. **进程白名单 + Metal 同步预热（v1.1）**：因为 `launchctl setenv DYLD_INSERT_LIBRARIES` 会作用于后续启动的所有 GUI 进程，v1.1 开头先检查 `getprogname()`，只对 `ContinuityCaptureAgent` / `avconferenced` / `SidecarDisplayAgent` 生效，其他 App 立刻返回、不再加载私有框架；同时在 `avconferenced` / `SidecarDisplayAgent` 中（非 `SIDECARFIX_ENCODER=x264` 时）同步调用 `MTLCreateSystemDefaultDevice()`，确保 NullMoth `3.4.1` 的 `NVMTLDriver` 在协商前就注册好硬件 NVENC。
+3. **要注入两个相机进程**：
+   - `ContinuityCaptureAgent`：负责连续互通相机的协商与 CMIO provider（QuickTime / Photo Booth / 大多数 App，以及人像/影室光特效与无线桌上视角——注意**不要**额外伪造 `usable/magic`，否则第二次切特效会冻结）；
    - `avconferenced`：FaceTime 通话的采集（`VCVideoCaptureServer`）。它常常在注入环境设置之前就启动了，所以会「QuickTime 能用、FaceTime 没视频、手机不亮绿点」——`killall avconferenced` 让它带环境重拉即可。
 
 ## 4. 安装
@@ -111,7 +105,12 @@ lsof -p "$(pgrep -x avconferenced)"        | grep caps.dylib
 - 这是伪造能力声明：系统会相信 `canDoHEVC=1` 等。对连续互通相机，Mac 只做 **解码**（iPhone 编码），实测无副作用；但如果某些 App 因此改走硬件 HEVC 编码路径，可能遇到与 NVIDIA/AMD 驱动相关的问题，卸载即可恢复。
 - 守卫在登录早期可能杀掉一次 `avconferenced`（如果它先于注入启动）。不要在通话中手动执行守卫。
 - macOS 升级后建议重跑 `./install.sh` 并复验（私有类名/符号可能变化）。
-- 本补丁只解决「协商被拒」，不改变 AWDL/LLW 链路质量；无线下的卡顿/断连属于另一类问题。
+- 本补丁只解决「协商被拒」，不改变 AWDL/LLW 链路质量；如果 Mac 与 iPhone 在校园网/多 AP 环境下关联到了不同 5 GHz 信道（例如 149 vs 157），无线相机可能出现轻微帧间隔抖动，改用 USB 或同驻 149 信道即可消除。
+- v1.1 起按进程名白名单隔离，不再影响无关的 GUI 应用。
+
+### 相关项目
+- 随航虚拟屏 HiDPI 与 `1x1 bounds` 模糊卡死自愈守护：[Game-5040/sidecar-fit-macos](https://github.com/Game-5040/sidecar-fit-macos)
+- 整机黑苹果与连续互通攻关记录：[Game-5040/hackintosh-hp-8f06-macos26](https://github.com/Game-5040/hackintosh-hp-8f06-macos26)
 
 ## 8. 故障排查
 
