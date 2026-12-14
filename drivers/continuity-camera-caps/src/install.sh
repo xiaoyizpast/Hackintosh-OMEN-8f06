@@ -29,7 +29,7 @@ need_clang() {
 build() {
     need_clang
     /bin/mkdir -p "$DSH"
-    /usr/bin/xcrun clang -dynamiclib -fobjc-arc -framework Foundation \
+    /usr/bin/xcrun clang -dynamiclib -fobjc-arc -framework Foundation -framework Metal \
         -o "$DYLIB" "$SRC/caps.m" || { log "FAIL: 编译 caps.m 失败"; exit 1; }
     /bin/chmod 644 "$DYLIB"
     /usr/bin/codesign --force --sign - "$DYLIB" 2>/dev/null || true
@@ -64,15 +64,15 @@ status() {
         log "dylib: 不存在"
     fi
     log "env:   $(/bin/launchctl getenv DYLD_INSERT_LIBRARIES 2>/dev/null || true)"
-    if /bin/launchctl list | /usr/bin/grep -q "$LABEL"; then
+    if /bin/launchctl list | /usr/bin/grep -q -- "$LABEL"; then
         log "agent: 已加载 ($LABEL)"
     else
         log "agent: 未加载"
     fi
     for name in ContinuityCaptureAgent avconferenced; do
-        pid=$(/usr/bin/pgrep -x "$name" 2>/dev/null | head -1)
+        pid=$(/usr/bin/pgrep -x -- "$name" 2>/dev/null | head -1)
         if [ -n "$pid" ]; then
-            n=$(/usr/sbin/lsof -p "$pid" 2>/dev/null | /usr/bin/grep -c "caps.dylib" || true)
+            n=$(/usr/sbin/lsof -p "$pid" 2>/dev/null | /usr/bin/grep -c -- "caps.dylib" || true)
             log "$name: pid=$pid caps=$n"
         else
             log "$name: 未运行"

@@ -23,9 +23,9 @@ LOG="$HOME/Library/DSH/camera-caps.log"
 /bin/launchctl setenv DYLD_INSERT_LIBRARIES "$DYLIB"
 
 for name in ContinuityCaptureAgent avconferenced; do
-    pid=$(/usr/bin/pgrep -x "$name" 2>/dev/null | head -1)
+    pid=$(/usr/bin/pgrep -x -- "$name" 2>/dev/null | head -1)
     [ -n "$pid" ] || continue
-    if ! /usr/sbin/lsof -p "$pid" 2>/dev/null | /usr/bin/grep -q "caps.dylib"; then
+    if ! /usr/sbin/lsof -p "$pid" 2>/dev/null | /usr/bin/grep -q -- "caps.dylib"; then
         echo "$(date '+%F %T') kill $name $pid (no caps)" >> "$LOG"
         /usr/bin/killall "$name" 2>/dev/null
     fi

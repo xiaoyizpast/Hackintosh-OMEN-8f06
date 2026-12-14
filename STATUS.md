@@ -14,8 +14,8 @@
 - [x] **Boot & Multi-boot**: OpenCore 1.0.9, Windows dual-boot (incl. HP 8F06 `bootmgfw` safe shim), Ubuntu triple-boot (`OpenLinuxBoot` + `Ext4Dxe`)
 - [x] **Display & 240Hz HiDPI**: NullMoth 3.4.1 Metal 4 + built-in `2560×1600@240Hz` + Apple Retina HiDPI (`1440×900`..`2048×1280` @ 240Hz) + Dock/Stage Manager/Electron flicker fixes
 - [x] **Hardware Backlight & Persistence**: `nvrmacpibl=1` + `BrightnessKeys` + `tools/brightness/` LaunchDaemon
-- [x] **Networking & Full Continuity Suite**: `WTLWireless 0.15.5` + AWDL (PR #17) + `BlueToolFixup` + `LegionBtFix` + `BtLeDlFix` + `BtRpaFix` + `continuity-camera-caps`
-  - Bidirectional AirDrop (30–45 MB/s), Universal Control, Apple Watch Unlock, Wired/Wireless Sidecar (50–58 fps), Continuity Camera effects & Wireless Desk View, iPhone 5 GHz hotspot
+- [x] **Networking & Full Continuity Suite**: `WTLWireless 0.15.5` + clean upstream AWDL (PR #17 `awdl-full-test`, without local 31/32 hack) + `BlueToolFixup` + `LegionBtFix` + `BtLeDlFix` + `BtRpaFix` + `continuity-camera-caps` (v1.1 process-allowlisted) + `sidecar-fit-macos`
+  - Bidirectional AirDrop (30–45 MB/s; `MtkAwdlSync` 99.23%), Universal Control, Apple Watch Unlock, Wired/Wireless Sidecar (**60 fps** hardware NVENC HEVC 420 via NullMoth 3.4.1 `NVMTL_NVENCVT=1` + `SidecarFix-NV`, `Enc_time 5.9–7.9 ms`, `drop_fps=0`; `sidecar-fit-macos` fixes `2560×1440` letterboxing & Sidebar/Touch Bar `1x1 bounds` blur lock), Continuity Camera effects & Wireless Desk View, iPhone 5 GHz hotspot
 - [x] **Built-in Dual Mic & Siri**: `ACPCapture.kext` + `ACPMicPlugin.driver` (`@Game-5040/acp6x-pdm-macos`)
 - [x] **Speaker Output & System EQ**: `NMXAudio` + optional BlackHole 2ch + CamillaDSP 10-band EQ
 - [x] **Thermal, Frequency Cap, Power Limit & Telemetry**: **Zfan 3.1.1** + `ECFanPMIO.kext` (CPPC `MSR 0xC00102B3`, EC `0x37/0x38`, rootless NVRM RTX 50 clocks/P-State, battery total power, `nvmtl-boost` auto-switch, 0.0% idle CPU)
@@ -53,8 +53,8 @@
 - [x] **引导与多系统**：OpenCore 1.0.9、Windows 双系统（含 HP 8F06 `bootmgfw` 安全占位）、Ubuntu 三系统（`OpenLinuxBoot` + `Ext4Dxe`）
 - [x] **显示与高刷**：NullMoth 3.4.1 Metal 4 + 内屏 2560×1600@240Hz 真高刷 + Apple Retina HiDPI（`1440×900`..`2048×1280`@240Hz）+ 消除 Dock/台前调度掉帧与 Electron 闪烁
 - [x] **硬件背光 + 重启记忆**：`nvrmacpibl=1` + `BrightnessKeys` + `tools/brightness/` LaunchDaemon
-- [x] **网络与连续互通全家桶**：`WTLWireless 0.15.5` + AWDL（PR #17）+ `BlueToolFixup` + `LegionBtFix` + `BtLeDlFix` + `BtRpaFix` + `continuity-camera-caps`
-  - AirDrop 双向（30–45 MB/s）、通用控制、Apple Watch 解锁、有线/无线 Sidecar（无线 50–58 fps）、连续互通相机特效与无线桌上视角、iPhone 5 GHz 热点
+- [x] **网络与连续互通全家桶**：`WTLWireless 0.15.5` + 纯净上游 AWDL（PR #17 `awdl-full-test`，已移除本地 31/32 补丁）+ `BlueToolFixup` + `LegionBtFix` + `BtLeDlFix` + `BtRpaFix` + `continuity-camera-caps`（v1.1 进程白名单）+ `sidecar-fit-macos`
+  - AirDrop 双向（30–45 MB/s，`MtkAwdlSync` 99.23%）、通用控制、Apple Watch 解锁、有线/无线 Sidecar（NullMoth 3.4.1 `NVMTL_NVENCVT=1` + 升级版 `SidecarFix-NV` 硬件 NVENC HEVC 420 满帧 **60 fps**、`Enc_time 5.9–7.9 ms`、`drop_fps=0`；`sidecar-fit-macos` 自动修复 `2560×1440` 黑边与边栏/触控栏 `1x1 bounds` 永久模糊）、连续互通相机特效与无线桌上视角、iPhone 5 GHz 热点
 - [x] **内置双麦与 Siri**：`ACPCapture.kext` + `ACPMicPlugin.driver`（`@Game-5040/acp6x-pdm-macos`）
 - [x] **扬声器输出与系统级 EQ**：`NMXAudio` + 可选 BlackHole 2ch + CamillaDSP 10 段均衡器
 - [x] **散热、频率上限、功耗墙与实时遥测**：**Zfan 3.1.1** + `ECFanPMIO.kext`（CPPC `MSR 0xC00102B3`、EC `0x37/0x38`、NVRM 免 root GPU 频率/P-State、电池整机功耗、`nvmtl-boost` 自动联动、0.0% 后台空闲 CPU）

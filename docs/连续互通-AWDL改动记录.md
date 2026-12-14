@@ -764,6 +764,17 @@ Failure chain: `VCVideoRuleCollectionsRemoteCameraMac +sharedInstance = nil` →
 | Sample stutter stacks | `sudo bash wtl/awdl/sample-sidecar.sh` |
 | Status overview | `bash wtl/awdl/acceptance.sh` |
 
+## 28. 2026-12-14 Architecture Upgrade: Clean Upstream AWDL + NullMoth 3.4.1 NVENC 420
+
+- **Supersedes §25 (`31/32`) & §26–§27.2 (CPU x264)**: Reverted to pristine upstream `awdl-full-test` (`05331d4` + `53911c3` + `awdlDataRxBaToMs=36`), cutting BA timeouts from 88% → 6.7% (`MtkAwdlSync` 99.23%).
+- **Hardware NVENC 420**: Enabled `NVMTL_NVENCVT=1` in stock `nvrm610.conf` + upgraded `SidecarFix-NV` (dynamic `*hevc*nvenc*` EncoderID lookup → `com.nvmtl.videoencoder.hevc.nvenc`, default `SIDECARFIX_MODE=420`): 60 fps, `Enc_time 5.9–7.9 ms`, `drop_fps=0`, `RemoteBWE 60001 kbps`.
+- **Clean injection**: Upgraded `continuity-camera-caps` to v1.1 (`getprogname()` allowlist + synchronous Metal warmup) and removed global `libxevencvt.dylib` injection.
+
+## 29. 2026-12-14 Sidecar Display Fit Daemon (`drivers/sidecar-fit-macos/`)
+
+- **Fixes**: NullMoth + macOS 26 `WindowServer` virtual-display `2560×1440 @ 1x` fallback (black bars) and `1x1 bounds` permanent blur hang when toggling Sidebar / Touch Bar.
+- **Design**: Faceless AppKit `--watch` LaunchAgent (`NSApplication.shared`, `.prohibited`) listening to `didChangeScreenParametersNotification` + `CGDisplayRegisterReconfigurationCallback` + 1 s `bounds < 100×100` watchdog; identifies `'aapl'/'iPad'` (`0x6161706c/0x69506164`) and selects max-area HiDPI mode dynamically across Full Screen, Sidebar, Touch Bar, and Sidebar+Touch Bar. Verified 5/5 consecutive layout toggles with zero `kCGSDisplayWillReconfigure` timeouts.
+
 ---
 
 <a id="简体中文"></a>
@@ -1530,3 +1541,14 @@ supports1080pEncoding        = 0
 | 蓝牙修复回退 | `sudo bash wtl/awdl/install-btledlfix.sh rollback` / `enable-btrpa.sh disable` |
 | 卡顿抓栈 | `sudo bash wtl/awdl/sample-sidecar.sh` |
 | 状态总览 | `bash wtl/awdl/acceptance.sh` |
+
+## 28. 2026-12-14 架构升级：撤除 31/32、切换 NullMoth 3.4.1 NVENC 420（现行方案）
+
+- **取代 §25（`31/32`）与 §26–§27.2（CPU x264）**：改回纯净上游 `awdl-full-test`（`05331d4` + `53911c3` + `awdlDataRxBaToMs=36`），BA 超时从 88% 降至 6.7%（`MtkAwdlSync` 99.23%）。
+- **硬件 NVENC 420**：原厂 `nvrm610.conf` 仅追加 `NVMTL_NVENCVT=1`，升级 `SidecarFix-NV` 动态匹配 `*hevc*nvenc*`（命中 `com.nvmtl.videoencoder.hevc.nvenc`）并默认 `SIDECARFIX_MODE=420`：实测 60 fps、`Enc_time 5.9–7.9 ms`、`drop_fps=0`、`RemoteBWE 60001 kbps`。
+- **清理全局注入**：`continuity-camera-caps` 升级 v1.1（`getprogname()` 进程白名单 + Metal 同步预热），全局 `DYLD_INSERT_LIBRARIES` 移除 `libxevencvt.dylib`。
+
+## 29. 2026-12-14 随航虚拟屏自愈守护（`drivers/sidecar-fit-macos/`）
+
+- **解决问题**：NullMoth + macOS 26 下随航退回 `2560×1440 @ 1x` 黑边，以及切换边栏/触控栏时 `WindowServer` 卡 `1x1 bounds` 导致永久模糊。
+- **实现**：无界面 AppKit `--watch` 常驻守护（`NSApplication.shared` + `.prohibited`），主线程监听 `didChangeScreenParametersNotification` + `CGDisplayRegisterReconfigurationCallback` + 1 s `bounds < 100×100` 看门狗，按 `'aapl'/'iPad'` 识别并动态选取最大面积 HiDPI 模式，完整支持全屏/边栏/触控栏/边栏+触控栏；实测连续 5 次切换全部 1 秒内自愈且 `WindowServer` 零超时。
