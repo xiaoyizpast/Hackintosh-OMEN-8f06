@@ -45,7 +45,7 @@
 | **Shutdown with USB Attached** | ✅ | `S5UsbKill.kext` (IOKit PM tree `systemWillShutdown` hook clearing xHCI PME + D3hot) | @Game-5040 (`s5usbkill-macos`) |
 | **Battery & AC Adapter Status** | ✅ | `ECEnabler` + `SMCBatteryManager` + custom 8F06 `SSDT-AC.aml` (EC `0x40` bit0) | @xiaoyizpast |
 | **Real CPU Name** | ✅ | `RestrictEvents` + `revpatch=sbvmm,cpuname` + `revcpu=1` + `ProcessorType=3841` | Acidanthera / @xiaoyizpast |
-| **Trackpad / Keyboard / Ethernet / Cam** | ✅ | `VoodooI2C` (`-vi2c-force-polling`) + `VoodooPS2` + `RealtekRTL8111` + native UVC | Acidanthera / VoodooI2C / Mieze |
+| **Trackpad / Keyboard / Ethernet / Cam** | ✅ | `VoodooI2C` (`-vi2c-force-polling`) + optional **[`voodooi2chid-amd-gpiopoll`](https://github.com/Game-5040/voodooi2chid-amd-gpiopoll)** (`vi2cgp=1`, **146.3 Hz / 0% drops / 17.6× less jitter**, [guide](docs/TOUCHPAD-146HZ-GPIOPOLL.md)) + `VoodooPS2` + `RealtekRTL8111` + native UVC | VoodooI2C / @Game-5040 / Acidanthera / Mieze |
 | **Clamshell Mode** | ✅ | `tools/clamshell/` daemon (prevents sleep & turns off internal panel backlight on lid close) | @xiaoyizpast |
 | **S3 Sleep** | ❌ | Firmware advertises Modern Standby (S0ix) only; no hardware S3 | Firmware limitation |
 | **AMD iGPU / Hybrid Mode** | ❌ | Disabled via `disable-gpu`; set BIOS MUX to **Discrete** | Hardware / driver limitation |
@@ -135,7 +135,7 @@ Hackintosh-OMEN-8f06/
 | **关机断电（插 USB 不重启）** | ✅ | `S5UsbKill.kext`（挂入 IOKit PM 树 `systemWillShutdown` 清 xHCI PME 并置 D3hot） | @Game-5040 (`s5usbkill-macos`) |
 | **电池与交流电状态** | ✅ | `ECEnabler` + `SMCBatteryManager` + 8F06 专用 `SSDT-AC.aml`（读 EC `0x40` bit0） | @xiaoyizpast |
 | **真实 CPU 名称** | ✅ | `RestrictEvents` + `revpatch=sbvmm,cpuname` + `revcpu=1` + `ProcessorType=3841` | Acidanthera / @xiaoyizpast |
-| **触控板 / 键盘 / 有线网 / 摄像头** | ✅ | `VoodooI2C`（`-vi2c-force-polling`）+ `VoodooPS2` + `RealtekRTL8111` + 原生 UVC | Acidanthera / VoodooI2C / Mieze |
+| **触控板 / 键盘 / 有线网 / 摄像头** | ✅ | `VoodooI2C`（`-vi2c-force-polling`）+ 可选 **[`voodooi2chid-amd-gpiopoll`](https://github.com/Game-5040/voodooi2chid-amd-gpiopoll)**（`vi2cgp=1`，**146.3 Hz / 0 丢帧 / 主机抖动降 17.6×**，见[文档](docs/TOUCHPAD-146HZ-GPIOPOLL.md)）+ `VoodooPS2` + `RealtekRTL8111` + 原生 UVC | VoodooI2C / @Game-5040 / Acidanthera / Mieze |
 | **合盖外屏模式** | ✅ | `tools/clamshell/` 守护（外接屏合盖禁休眠并自动熄内屏背光） | @xiaoyizpast |
 | **S3 睡眠** | ❌ | 主板固件仅声明 Modern Standby (S0ix)，无硬件 S3 | 硬件固件限制 |
 | **AMD 核显 / 混合输出** | ❌ | 已 `disable-gpu` 屏蔽；BIOS 请切为 **Discrete (独显直连)** 模式 | 硬件 / 驱动限制 |
