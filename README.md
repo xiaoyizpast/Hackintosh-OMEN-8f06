@@ -37,7 +37,7 @@
 | **Built-in 240Hz + Retina HiDPI** | ✅ | Apple Retina Display Override (`tools/display-hidpi/`) + `nvfbhidpi=1 nvfbdsr=1` (unlocks `1440×900`..`2048×1280` @ 240Hz; removes `nvfbvrr=1` to eliminate Electron flicker) | @xiaoyizpast |
 | **Backlight & Persistence** | ✅ | `nvrmacpibl=1` + `BrightnessKeys` + `tools/brightness/` LaunchDaemon | @Game-5040 / Acidanthera |
 | **Wi-Fi (MT7925)** | ✅ | `WTLWireless 0.15.5` native macOS Wi-Fi menu (`mtkfe=native mtknativeif=1`) + 5 GHz hotspot | watchthelight-labs |
-| **Bluetooth & Continuity Suite** | ✅ | `WTLWirelessBt` + `BlueToolFixup` + `LegionBtFix` + `BtLeDlFix` + `BtRpaFix` + AWDL (PR #17): **AirDrop (30–45 MB/s), Universal Control, Apple Watch Unlock, Wired/Wireless Sidecar (50–58 fps), Continuity Camera effects & Wireless Desk View** | KSLengYu / @Game-5040 / @xiaoyizpast |
+| **Bluetooth & Continuity Suite** | ✅ | `WTLWirelessBt` + `BlueToolFixup` + `LegionBtFix` + `BtLeDlFix` + `BtRpaFix` + clean upstream AWDL (PR #17, `awdl-full-test` without local 31/32 hack): **AirDrop (30–45 MB/s), Universal Control, Apple Watch Unlock, Wired/Wireless Sidecar (60 fps hardware NVENC HEVC 420 via NullMoth 3.4.1 `NVMTL_NVENCVT=1` + `SidecarFix-NV` + `sidecar-fit-macos` daemon for Full Screen/Sidebar/Touch Bar), Continuity Camera effects & Wireless Desk View (`continuity-camera-caps` v1.1 allowlisted)** | KSLengYu / @Game-5040 / @xiaoyizpast |
 | **Built-in Dual Mic & Siri** | ✅ | `ACPCapture.kext` (ACP6x PDM DMA) + `ACPMicPlugin.driver` (`'imic'` data source for Siri) | @Game-5040 (`acp6x-pdm-macos`) |
 | **Speakers & 10-Band EQ** | ✅ | `NMXAudio` + optional BlackHole 2ch + CamillaDSP 10-band EQ (`audio/`) | @xiaoyizpast / NullMoth |
 | **Fan / Freq Cap / Power Limit / Telemetry** | ✅ | **Zfan 3.2.0** + `ECFanPMIO.kext` (G-Helper UI, auto-detects RTX 5060/5070/5070 Ti/5080/5090 & real VRAM, CPPC `MSR 0xC00102B3`, EC `0x37/0x38` PL, rootless NVRM clocks/P-State, battery total power, dual-sensor fan curve, `nvmtl-boost` AC/battery auto-switch, 0.0% idle CPU) | @xiaoyizpast |
@@ -70,7 +70,7 @@ Hackintosh-OMEN-8f06/
 ├── zfan/                        # Zfan 3.2.0 (G-Helper UI + multi-GPU auto-detect + ECFanPMIO.kext + DMG)
 ├── mic/                         # Built-in dual mic driver (Game-5040/acp6x-pdm-macos, MIT)
 ├── audio/                       # 10-band speaker EQ (BlackHole + CamillaDSP)
-├── drivers/                     # Integrated MIT driver source repos (s5usbkill, gputemp, continuity-camera-caps)
+├── drivers/                     # Integrated MIT driver source repos (s5usbkill, gputemp, continuity-camera-caps, sidecar-fit-macos)
 ├── tools/                       # 11 utility toolkits (display-hidpi, brightness, s5usb, clamshell, wifi, etc.)
 ├── docs/                        # Complete 22-section install guide + 8 deep-dive technical reports (bilingual)
 ├── snippets/                    # OpenCore config.plist reference snippets
@@ -127,7 +127,7 @@ Hackintosh-OMEN-8f06/
 | **内屏 240Hz + HiDPI** | ✅ | Apple Retina Display Override（`tools/display-hidpi/`）+ `nvfbhidpi=1 nvfbdsr=1`（解锁 1440×900..2048×1280 @ 240Hz；移除 `nvfbvrr=1` 根治 Electron 闪烁） | @xiaoyizpast |
 | **硬件背光 + 重启记忆** | ✅ | `nvrmacpibl=1` + `BrightnessKeys` + `tools/brightness/` LaunchDaemon | @Game-5040 / Acidanthera |
 | **Wi-Fi (MT7925)** | ✅ | `WTLWireless 0.15.5` 原生 macOS 菜单前端（`mtkfe=native mtknativeif=1`），含 5 GHz 热点支持 | watchthelight-labs |
-| **蓝牙 & 连续互通全家桶** | ✅ | `WTLWirelessBt` + `BlueToolFixup` + `LegionBtFix` + `BtLeDlFix` + `BtRpaFix` + AWDL（PR #17）：**AirDrop 双向（30–45 MB/s）、通用控制、Apple Watch 解锁、有线/无线 Sidecar（无线 50–58 fps）、连续互通相机特效与无线桌上视角** | KSLengYu / @Game-5040 / @xiaoyizpast |
+| **蓝牙 & 连续互通全家桶** | ✅ | `WTLWirelessBt` + `BlueToolFixup` + `LegionBtFix` + `BtLeDlFix` + `BtRpaFix` + 纯净上游 AWDL（PR #17 `awdl-full-test`，已移除本地 31/32 补丁）：**AirDrop 双向（30–45 MB/s）、通用控制、Apple Watch 解锁、有线/无线 Sidecar（NullMoth 3.4.1 硬件 NVENC HEVC 420 满帧 60 fps + `sidecar-fit-macos` 全屏/边栏/触控栏自愈守护）、连续互通相机特效与无线桌上视角（`continuity-camera-caps` v1.1 进程白名单版）** | KSLengYu / @Game-5040 / @xiaoyizpast |
 | **内置双麦阵列 & Siri** | ✅ | `ACPCapture.kext` (ACP6x PDM DMA) + `ACPMicPlugin.driver`（含 `'imic'` 控件支持 Siri） | @Game-5040 (`acp6x-pdm-macos`) |
 | **扬声器输出 & EQ** | ✅ | `NMXAudio` 原生输出 + 可选 BlackHole 2ch + CamillaDSP 10 段系统级均衡器 (`audio/`) | @xiaoyizpast / NullMoth |
 | **风扇 / 限频 / 功耗墙 / 遥测** | ✅ | **Zfan 3.2.0** + `ECFanPMIO.kext`（G-Helper 风格面板、自动识别 RTX 5060/5070/5070 Ti/5080/5090 与真实显存、CPPC 频率上限、EC `0x37/0x38` 功耗墙、NVRM 免 root 实时频率/P-State、双传感器温控曲线、电池整机功耗、`nvmtl-boost` 电源联动、后台 0.0% 空闲 CPU） | @xiaoyizpast |
