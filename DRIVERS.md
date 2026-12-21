@@ -24,7 +24,7 @@ See **[CREDITS.md](CREDITS.md)** for full authorship and upstream repository lin
 | 10 | `SMCBatteryManager.kext` | Battery level & status | Pair with `SSDT-AC.aml` |
 | 11 | `GPUTemp.kext` | RTX 50 Blackwell GPU temp → SMC `TG0D/TG0P` | Game-5040 (MIT), `MinKernel 25.0.0` |
 | 12 | `USBToolBox.kext` + `UTBDefault.kext` | USB port map | Replace `UTBDefault` with your mapped `UTBMap.kext` |
-| 13 | `VoodooI2C.kext` (with plugins) + `VoodooI2CHID.kext` | Synaptics `SYNA3533` I2C trackpad | Requires `-vi2c-force-polling` |
+| 13 | `VoodooI2C.kext` (with plugins) + `VoodooI2CHID.kext` | Synaptics `SYNA3533` I2C trackpad | Requires `-vi2c-force-polling`; optional **146 Hz zero-drop** upgrade (`vi2cgp=1`): [Game-5040/voodooi2chid-amd-gpiopoll](https://github.com/Game-5040/voodooi2chid-amd-gpiopoll) (GPL-3.0) |
 | 14 | `VoodooPS2Controller.kext` | Built-in keyboard (**disable its `VoodooInput`**) | Prevents conflict with VoodooI2C's `VoodooInput` |
 | 15 | `WhateverGreen.kext` | General graphics patches | — |
 | 16 | `WTLWireless.kext` → `WTLWirelessNative.kext` → `WTLWirelessBt.kext` | MT7925 Wi-Fi + native menu + BT firmware | **Main bundle must precede both plugins**; requires `mtkfe=native mtknativeif=1` |
@@ -75,7 +75,7 @@ See **[CREDITS.md](CREDITS.md)** for full authorship and upstream repository lin
 | 10 | `SMCBatteryManager.kext` | 电池电量与充放电信息 | 配合 `SSDT-AC.aml` |
 | 11 | `GPUTemp.kext` | RTX 50 Blackwell GPU 温度 → SMC `TG0D/TG0P` | Game-5040 (MIT)，`MinKernel 25.0.0` |
 | 12 | `USBToolBox.kext` + `UTBDefault.kext` | USB 端口映射 | 建议装机后替换为本机实测 `UTBMap.kext` |
-| 13 | `VoodooI2C.kext`（含插件）+ `VoodooI2CHID.kext` | Synaptics `SYNA3533` 触控板 | 必须带 `-vi2c-force-polling` |
+| 13 | `VoodooI2C.kext`（含插件）+ `VoodooI2CHID.kext` | Synaptics `SYNA3533` 触控板 | 必须带 `-vi2c-force-polling`；可选 **146 Hz 零丢帧**升级（`vi2cgp=1`）：[Game-5040/voodooi2chid-amd-gpiopoll](https://github.com/Game-5040/voodooi2chid-amd-gpiopoll)（GPL-3.0） |
 | 14 | `VoodooPS2Controller.kext` | 内置键盘（**禁用内部 `VoodooInput`**） | 避免与 VoodooI2C 的 `VoodooInput` 冲突 |
 | 15 | `WhateverGreen.kext` | 通用图形修补工具 | — |
 | 16 | `WTLWireless.kext` → `WTLWirelessNative.kext` → `WTLWirelessBt.kext` | MT7925 Wi-Fi + 原生菜单 + 蓝牙固件 | **主体必须排在两个 PlugIn 前**；需 `mtkfe=native mtknativeif=1` |

@@ -42,7 +42,7 @@ Full per-component authorship and upstream links are documented in **[CREDITS.md
 | GPU Temperature (SMC) | ✅ | `GPUTemp.kext` reading Blackwell THERM `0xAD0A90..A4` → SMC `TG0D`/`TG0P` | @Game-5040 (`gputemp-macos`) |
 | Shutdown with USB Attached | ✅ | `S5UsbKill.kext` (IOKit PM tree `systemWillShutdown` hook clearing xHCI PME + D3hot) | @Game-5040 (`s5usbkill-macos`) |
 | Battery & AC Adapter Status | ✅ | `ECEnabler` + `SMCBatteryManager` + custom 8F06 `SSDT-AC.aml` (EC `0x40` bit0) | @xiaoyizpast |
-| Trackpad / Keyboard / Ethernet | ✅ | `VoodooI2C` (`-vi2c-force-polling`) + `VoodooPS2` + `RealtekRTL8111` | Acidanthera / VoodooI2C / Mieze |
+| Trackpad / Keyboard / Ethernet | ✅ | `VoodooI2C` (`-vi2c-force-polling`) + optional [`voodooi2chid-amd-gpiopoll`](https://github.com/Game-5040/voodooi2chid-amd-gpiopoll) (`vi2cgp=1`, **146.3 Hz / 0% drops**, [docs](docs/TOUCHPAD-146HZ-GPIOPOLL.md)) + `VoodooPS2` + `RealtekRTL8111` | VoodooI2C / @Game-5040 / Acidanthera / Mieze |
 | S3 Sleep / AMD iGPU / H.264 HW Decode | ❌ | Firmware has Modern Standby only (no S3); iGPU disabled (`Discrete` MUX); HEVC HW decode works, H.264 unsupported in NullMoth 3.4.1 | Hardware / Upstream limitation |
 
 ---

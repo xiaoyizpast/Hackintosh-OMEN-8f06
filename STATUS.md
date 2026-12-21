@@ -22,6 +22,7 @@
 - [x] **GPU Temp SMC**: `GPUTemp.kext` (Blackwell THERM → `TG0D`/`TG0P`)
 - [x] **Shutdown with USB Attached**: `S5UsbKill.kext` (IOKit PM tree `systemWillShutdown` hook)
 - [x] **Battery & AC Adapter Status**: `ECEnabler` + `SMCBatteryManager` + `SSDT-AC.aml`
+- [x] **146 Hz Zero-Drop Trackpad Upgrade**: Optional [`voodooi2chid-amd-gpiopoll`](https://github.com/Game-5040/voodooi2chid-amd-gpiopoll) (`vi2cgp=1`) — AMD GPIO pin 8 level-gated polling + hardware `Scan Time` timestamps (**95.3→146.3 Hz**, **51.4%→0% drops**, **17.6× less jitter**, zero IRQ 7 storm risk; see [`docs/TOUCHPAD-146HZ-GPIOPOLL.md`](docs/TOUCHPAD-146HZ-GPIOPOLL.md))
 - [x] **Real CPU Name**: About This Mac displays `AMD Ryzen 9 9955HX`
 - [x] **Turnkey GUI Installers**: Rebuilt `installer/windows/安装与制作EFI（双击运行）.bat` & `installer/macos/一键部署与系统完善（双击运行）.command` + single manifest `tools/kexts.json` (legacy `tools/*/get-efi.*` deprecated)
 
@@ -61,6 +62,7 @@
 - [x] **GPU 温度 SMC**：`GPUTemp.kext`（Blackwell THERM → `TG0D`/`TG0P`）
 - [x] **接 USB 关机断电**：`S5UsbKill.kext`（IOKit PM 树 `systemWillShutdown` 钩子）
 - [x] **电池与 AC 状态**：`ECEnabler` + `SMCBatteryManager` + `SSDT-AC.aml`
+- [x] **触控板 146 Hz 零丢帧升级**：可选 [`voodooi2chid-amd-gpiopoll`](https://github.com/Game-5040/voodooi2chid-amd-gpiopoll)（`vi2cgp=1`）——AMD GPIO pin 8 电平门控轮询 + 硬件 `Scan Time` 时间戳（**95.3→146.3 Hz**、**丢帧 51.4%→0%**、**主机抖动降 17.6×**、零 IRQ 7 中断风险；见 [`docs/TOUCHPAD-146HZ-GPIOPOLL.md`](docs/TOUCHPAD-146HZ-GPIOPOLL.md)）
 - [x] **真实 CPU 名称**：关于本机显示 `AMD Ryzen 9 9955HX`
 - [x] **双端重构懒人图形向导**：全新 `installer/windows/安装与制作EFI（双击运行）.bat`（原生 WinForms GUI）、`installer/macos/一键部署与系统完善（双击运行）.command`（原生弹窗体检/一键满血/回滚）与单一清单 `tools/kexts.json`（旧版 `tools/*/get-efi.*` 已正式弃用）
 
