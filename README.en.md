@@ -6,7 +6,7 @@
 >
 > **Not a generic EFI** — tailored specifically for **HP OMEN 16 / HyperX OMEN PRO 16 (Board `8F06`, Subsystem `103c:8f06`)**.
 
-**English** · [简体中文](README.md) · [🪄 Turnkey GUI Installers](installer/README.md) · [🧾 Attribution Matrix (CREDITS)](CREDITS.md) · [📘 Full 22-Section Install Guide (ZH)](docs/INSTALL-GUIDE-8F06.md) · [🌀 Zfan 3.1.1](zfan/README.md)
+**English** · [简体中文](README.md) · [🪄 Turnkey GUI Installers](installer/README.md) · [🧾 Attribution Matrix (CREDITS)](CREDITS.md) · [📘 Full 22-Section Install Guide (ZH)](docs/INSTALL-GUIDE-8F06.md) · [🌀 Zfan 3.2.0](zfan/README.md)
 
 ---
 
@@ -33,12 +33,12 @@ Full per-component authorship and upstream links are documented in **[CREDITS.md
 | Feature | Status | Solution | Primary Credit |
 |---|---|---|---|
 | Bootloader & Multi-boot | ✅ | OpenCore 1.0.9 (Windows dual-boot incl. HP `bootmgfw` safe shim + Ubuntu triple-boot) | @xiaoyizpast & @Game-5040 |
-| Metal 4 GPU Acceleration | ✅ | NullMoth NVIDIA **3.4.1** (installed via `1401`; keep clean stock `nvrm610.conf`) | NullMoth |
-| Internal 240Hz + Retina HiDPI | ✅ | Display Override (`tools/display-hidpi/`) + `nvfbhidpi=1 nvfbdsr=1` (no `nvfbvrr=1` to avoid Electron flicker) | @xiaoyizpast |
+| Metal 4 GPU Acceleration | ✅ | NullMoth NVIDIA **3.4.1** (installed via `1401`; keep clean stock `nvrm610.conf` or verified safe caches via `tools/hidpi/tune-nvrm-conf.sh`) | NullMoth |
+| Internal 240Hz + Retina HiDPI & 12 GB BAR1 Fix | ✅ | Display Override (`tools/display-hidpi/`) + `nvfbhidpi=1 nvfbdsr=1` (no `nvfbvrr=1`); **RTX 5070 12 GB**: 16 GB Static BAR1 (`tools/hidpi/test-bar1-16g.sh`, **13.0× faster VA ops**) + safe caches (`NVMTL_FC_SPEC=0`, **`10.5 → 153.8 fps`**) + Antigravity anti-VRAM-storm launcher ([docs](docs/RTX5070-12GB-BAR1-STATIC-FIX.md)) | @xiaoyizpast & @Game-5040 |
 | Hardware Backlight & Persistence | ✅ | `nvrmacpibl=1` + `BrightnessKeys` + `tools/brightness/` LaunchDaemon | @Game-5040 / Acidanthera |
 | Wi-Fi & Continuity Suite | ✅ | `WTLWireless 0.15.5` + `BlueToolFixup` + `LegionBtFix` + `BtLeDlFix` + `BtRpaFix` + clean upstream AWDL (PR #17 `awdl-full-test`): **AirDrop, Universal Control, Apple Watch Unlock, Wired/Wireless Sidecar (60 fps hardware NVENC HEVC 420 + `sidecar-fit-macos` Full Screen/Sidebar/Touch Bar recovery), Continuity Camera effects & wireless Desk View (`continuity-camera-caps` v1.1 allowlisted)** | KSLengYu / watchthelight-labs / @Game-5040 |
 | Built-in Dual Mic & Siri | ✅ | `ACPCapture.kext` + `ACPMicPlugin.driver` (`'imic'` data source for Siri) | @Game-5040 (`acp6x-pdm-macos`) |
-| Fan, Frequency Cap, Power Limit & Telemetry | ✅ | **Zfan 3.1.1** + `ECFanPMIO.kext` (G-Helper UI, CPPC `MSR 0xC00102B3`, EC `0x37/0x38` PL, rootless NVRM RTX 50 clocks/P-State, battery total power, `nvmtl-boost` AC/battery auto-switch, 0.0% idle CPU) | @xiaoyizpast |
+| Fan, Frequency Cap, Power Limit & Telemetry | ✅ | **Zfan 3.2.0** + `ECFanPMIO.kext` (G-Helper UI, auto-detects RTX 5060–5090, CPPC `MSR 0xC00102B3`, EC `0x37/0x38` PL, rootless NVRM RTX 50 clocks/P-State, battery total power, `nvmtl-boost` AC/battery auto-switch, 0.0% idle CPU) | @xiaoyizpast |
 | GPU Temperature (SMC) | ✅ | `GPUTemp.kext` reading Blackwell THERM `0xAD0A90..A4` → SMC `TG0D`/`TG0P` | @Game-5040 (`gputemp-macos`) |
 | Shutdown with USB Attached | ✅ | `S5UsbKill.kext` (IOKit PM tree `systemWillShutdown` hook clearing xHCI PME + D3hot) | @Game-5040 (`s5usbkill-macos`) |
 | Battery & AC Adapter Status | ✅ | `ECEnabler` + `SMCBatteryManager` + custom 8F06 `SSDT-AC.aml` (EC `0x40` bit0) | @xiaoyizpast |
@@ -64,7 +64,7 @@ After installing NullMoth NVIDIA **3.4.1** via `1401`, double-click in Finder:
 - **`installer/macos/一键部署与系统完善（双击运行）.command`**
 
 Runs an automatic system health check and lets you choose via native macOS dialogs:
-- **One-Click Full Setup**: auto-backups ESP, upgrades EFI while inheriting your real SMBIOS & keeping Windows/Ubuntu, installs Mic + Zfan 3.1.1 + 240Hz HiDPI + Brightness persistence + Continuity Camera caps, and clears flicker pitfalls.
+- **One-Click Full Setup**: auto-backups ESP, upgrades EFI while inheriting your real SMBIOS & keeping Windows/Ubuntu, installs Mic + Zfan 3.2.0 + 240Hz HiDPI + Brightness persistence + Continuity Camera caps, and clears flicker pitfalls.
 - **Custom Multi-Select**, **One-Click Troubleshooting**, or **One-Click Rollback** from Desktop backups.
 
 See **[installer/README.md](installer/README.md)** for full details and **[CREDITS.md](CREDITS.md)** for full authorship attribution.

@@ -4,6 +4,14 @@
 
 # Changelog
 
+## Unreleased (2026-12-30) — RTX 5070 12 GB Static BAR1 Fix, Safe Caches & Antigravity Launcher (Issue #5)
+
+- **Integrated @Game-5040's RTX 5070 Laptop 12 GB Slow VRAM Paging Fix** (closes [#5](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06/issues/5), upstream [`nullmoth/nvidia-macos-driver#752`](https://github.com/nullmoth/nvidia-macos-driver/issues/752)):
+  - Added [`tools/hidpi/test-bar1-16g.sh`](tools/hidpi/test-bar1-16g.sh) to opt-in 16 GB Static BAR1 (`ResizeGpuBars=14` + `ResizeAppleGpuBars=-1` + `-nvrmkeepbar1`) on 12 GB+ GPUs with dual backups, `plutil`/read-back validation, `bench`, and one-command `rollback` (cuts `3200×2000` Private Texture alloc/free from **`54.1 ms → 4.10 ms`**, **13.0× faster**; default EFI stays unchanged so RTX 5060 8 GB keeps its early boot progress bar).
+  - Added [`tools/hidpi/tune-nvrm-conf.sh`](tools/hidpi/tune-nvrm-conf.sh) applying 4 verified safe surface-import caches while **locking `NVMTL_FC_SPEC=0`** (synced with @Game-5040's 2026-12-29 fix preventing macOS 26 transparent/blank app icons) and portable `--stock` rollback (`10.5 → 40.8 → 153.8 fps`, **-97.8%** VRAM allocations).
+  - Added [`tools/hidpi/fix-nvmtl-icons.sh`](tools/hidpi/fix-nvmtl-icons.sh) (reboot-free macOS 26 blank icon recovery), [`tools/hidpi/antigravity-smooth.sh`](tools/hidpi/antigravity-smooth.sh) (ad-hoc signed launcher cutting Antigravity foreground VRAM allocations by **99% / 101×**), and [`tools/hidpi/probe-hidpi.sh`](tools/hidpi/probe-hidpi.sh) (5 s read-only quantitative WindowServer/NVAccel probe).
+  - Added bilingual deep-dive guide [`docs/RTX5070-12GB-BAR1-STATIC-FIX.md`](docs/RTX5070-12GB-BAR1-STATIC-FIX.md) and updated `docs/DISPLAY-SMOOTHNESS-240HZ.md`, `tools/hidpi/README.md`, `docs/README.md`, `tools/README.md`, `README.md`, `README.en.md`, `STATUS.md`, and `CREDITS.md`.
+
 ## v2.2.0 (2026-12-13) — Fixed `Macos setup tool` + Multi-OS Auto-Detection for OpenCore
 
 - **Fixed ESP Upgrade Bug & Re-released `Macos setup tool.app` (v2.2.0)**:
@@ -63,6 +71,14 @@
 <a id="简体中文"></a>
 
 # 更新日志（CHANGELOG）
+
+## 未发布（2026-12-30）— 整合 RTX 5070 12 GB 显存分页慢根治方案、安全缓存与 Antigravity 启动器（Issue #5）
+
+- **整合 @Game-5040 提交的 RTX 5070 Laptop 12 GB 显存分页慢根治方案**（关联 [#5](https://github.com/xiaoyizpast/Hackintosh-OMEN-8f06/issues/5)，上游 [`nullmoth/nvidia-macos-driver#752`](https://github.com/nullmoth/nvidia-macos-driver/issues/752)）：
+  - 新增 [`tools/hidpi/test-bar1-16g.sh`](tools/hidpi/test-bar1-16g.sh)：为 12 GB+ 显卡按需启用 16 GB Static BAR1（`ResizeGpuBars=14` + `ResizeAppleGpuBars=-1` + `-nvrmkeepbar1`），自带双备份、`plutil`/读回校验、`bench` 基准核验与一键回滚（`3200×2000` 纹理分配/释放耗时 **`54.1 ms → 4.10 ms`**，提速 **13.0×**；默认 EFI 模板保持原样以确保 RTX 5060 8 GB 开机进度条不受影响）。
+  - 新增 [`tools/hidpi/tune-nvrm-conf.sh`](tools/hidpi/tune-nvrm-conf.sh)：写入 4 项已验证零花屏表面导入缓存，并同步 @Game-5040 2026-12-29 修正**永久锁定 `NVMTL_FC_SPEC=0`**（避免 macOS 26 图标透明空白 Bug），同时通用化 `--stock` 原厂回滚逻辑（HiDPI 帧率 **`10.5 → 40.8 → 153.8 fps`**，显存分配 **-97.8%**）。
+  - 新增 [`tools/hidpi/fix-nvmtl-icons.sh`](tools/hidpi/fix-nvmtl-icons.sh)（免重启修复 macOS 26 空白图标）、[`tools/hidpi/antigravity-smooth.sh`](tools/hidpi/antigravity-smooth.sh)（自签启动器将 Antigravity 前台显存风暴直降 **99% / 101×**，不动本体签名）与 [`tools/hidpi/probe-hidpi.sh`](tools/hidpi/probe-hidpi.sh)（5 秒只读定量采样探针）。
+  - 新增双语专题文档 [`docs/RTX5070-12GB-BAR1-STATIC-FIX.md`](docs/RTX5070-12GB-BAR1-STATIC-FIX.md)，同步更新 `docs/DISPLAY-SMOOTHNESS-240HZ.md`、`tools/hidpi/README.md`、`docs/README.md`、`tools/README.md`、`README.md`、`README.en.md`、`STATUS.md` 与 `CREDITS.md`。
 
 ## v2.2.0（2026-12-13）— 修复 `Macos setup tool` 并新增全盘多操作系统检测写入 OpenCore
 

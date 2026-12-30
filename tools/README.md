@@ -11,6 +11,7 @@ This directory collects utility scripts and native tools maintained by **@xiaoyi
 | Directory / File | Purpose | Original Author |
 |---|---|---|
 | [`display-hidpi/`](display-hidpi/) | **2560×1600@240Hz + Retina HiDPI Display Override** installer (unlocks `1440×900`..`2048×1280` @ 240Hz) | @xiaoyizpast |
+| [`hidpi/`](hidpi/) | **RTX 5070 12 GB Static BAR1 (`test-bar1-16g.sh`)**, safe `nvrm610.conf` cache tuner (`tune-nvrm-conf.sh`, locks `NVMTL_FC_SPEC=0`), macOS 26 blank icon fixer (`fix-nvmtl-icons.sh`), Antigravity anti-VRAM-storm launcher (`antigravity-smooth.sh`), 5 s HiDPI probe (`probe-hidpi.sh`) & CoreGraphics mode enumerator (`modes.c`) | @Game-5040 |
 | [`brightness/`](brightness/) | Hardware backlight persistence LaunchDaemon (`bl` / `bw` / `ds`) | @Game-5040 |
 | [`s5usb/`](s5usb/) | USB-attached shutdown reboot diagnostics & `S5UsbKill.kext` build/verify helpers | @Game-5040 |
 | [`clamshell/`](clamshell/) | Clamshell external-display daemon (disables sleep & turns off internal backlight on lid close) | @xiaoyizpast |
@@ -19,7 +20,6 @@ This directory collects utility scripts and native tools maintained by **@xiaoyi
 | [`oc-fixes/`](oc-fixes/) | Ensure `-vi2c-force-polling` is set in `config.plist` | @Game-5040 |
 | [`oc-picker-tidy/`](oc-picker-tidy/) | Tidy up OpenCore boot picker entries | @Game-5040 |
 | [`vi2c-patch/`](vi2c-patch/) | Synaptics I2C trackpad HID match diagnostics & patcher | @Game-5040 |
-| [`hidpi/`](hidpi/) | CoreGraphics display mode enumerator (`modes.c`) | @Game-5040 |
 | [`wifi/`](wifi/) | MT7925 CLI join (`wifi-join.sh`) & hotspot diagnostics (`wifi-hotspot-debug.sh`) | @Game-5040 |
 | [`wifimenu/`](wifimenu/) | Archived menu bar Wi-Fi client source (macOS 26.0 fallback) | @xiaoyizpast |
 | [`kexts.json`](kexts.json) | Single-source cross-platform kext manifest for all installers | @xiaoyizpast |
@@ -43,6 +43,7 @@ This directory collects utility scripts and native tools maintained by **@xiaoyi
 | 目录 / 文件 | 用途 | 原作者 |
 |---|---|---|
 | [`display-hidpi/`](display-hidpi/) | **2560×1600@240Hz 真高刷 + Retina HiDPI Display Override** 一键安装/卸载（解锁 1440×900..2048×1280@240Hz） | @xiaoyizpast |
+| [`hidpi/`](hidpi/) | **RTX 5070 12 GB 16 GB Static BAR1 修复（`test-bar1-16g.sh`）**、安全缓存调优（`tune-nvrm-conf.sh`，锁定 `NVMTL_FC_SPEC=0`）、macOS 26 空白图标修复（`fix-nvmtl-icons.sh`）、Antigravity 防显存风暴启动器（`antigravity-smooth.sh`）、5 秒 HiDPI 探针（`probe-hidpi.sh`）与显示模式枚举（`modes.c`） | @Game-5040 |
 | [`brightness/`](brightness/) | 硬件背光亮度重启记忆 LaunchDaemon（`bl` / `bw` / `ds`） | @Game-5040 |
 | [`s5usb/`](s5usb/) | 插 USB 关机变重启诊断工具与 `S5UsbKill.kext` 本地构建/验证脚本 | @Game-5040 |
 | [`clamshell/`](clamshell/) | 外接显示器合盖防休眠并自动熄灭内屏背光守护脚本 | @xiaoyizpast |
@@ -51,7 +52,6 @@ This directory collects utility scripts and native tools maintained by **@xiaoyi
 | [`oc-fixes/`](oc-fixes/) | 自动为 `config.plist` 补齐 `-vi2c-force-polling` | @Game-5040 |
 | [`oc-picker-tidy/`](oc-picker-tidy/) | OpenCore 启动菜单项整理与隐藏杂项 | @Game-5040 |
 | [`vi2c-patch/`](vi2c-patch/) | Synaptics I2C 触控板 HID 匹配诊断与修复 | @Game-5040 |
-| [`hidpi/`](hidpi/) | macOS CoreGraphics 显示模式底层枚举工具（`modes.c`） | @Game-5040 |
 | [`wifi/`](wifi/) | MT7925 命令行按 SSID 连接（`wifi-join.sh`）与热点排障（`wifi-hotspot-debug.sh`） | @Game-5040 |
 | [`wifimenu/`](wifimenu/) | 非原生前端备选菜单栏 Wi-Fi App 源码 | @xiaoyizpast |
 | [`kexts.json`](kexts.json) | 全平台统一驱动清单（Windows / macOS 安装向导单一数据源） | @xiaoyizpast |

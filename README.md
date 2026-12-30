@@ -33,8 +33,8 @@
 | Feature | Status | Solution | Primary Credit |
 |---|---|---|---|
 | **Bootloader & Multi-boot** | ✅ | OpenCore 1.0.9 (Windows dual-boot incl. HP `bootmgfw` safe shim + Ubuntu triple-boot) | @xiaoyizpast & @Game-5040 |
-| **Metal 4 GPU Acceleration** | ✅ | NullMoth NVIDIA **3.4.1** (installed via [1401](https://github.com/nullmoth/1401); keep stock clean `nvrm610.conf`) | NullMoth |
-| **Built-in 240Hz + Retina HiDPI** | ✅ | Apple Retina Display Override (`tools/display-hidpi/`) + `nvfbhidpi=1 nvfbdsr=1` (unlocks `1440×900`..`2048×1280` @ 240Hz; removes `nvfbvrr=1` to eliminate Electron flicker) | @xiaoyizpast |
+| **Metal 4 GPU Acceleration** | ✅ | NullMoth NVIDIA **3.4.1** (installed via [1401](https://github.com/nullmoth/1401); keep stock clean `nvrm610.conf` or verified safe caches via `tools/hidpi/tune-nvrm-conf.sh`) | NullMoth |
+| **Built-in 240Hz + Retina HiDPI & 12 GB BAR1 Fix** | ✅ | Apple Retina Display Override (`tools/display-hidpi/`) + `nvfbhidpi=1 nvfbdsr=1` (fixed 240Hz without `nvfbvrr=1`); **RTX 5070 12 GB**: optional 16 GB Static BAR1 (`tools/hidpi/test-bar1-16g.sh`, **13.0× faster VA ops**) + safe caches (`NVMTL_FC_SPEC=0`, **`10.5 → 153.8 fps`**) + Antigravity anti-VRAM-storm launcher ([guide](docs/RTX5070-12GB-BAR1-STATIC-FIX.md)) | @xiaoyizpast & @Game-5040 |
 | **Backlight & Persistence** | ✅ | `nvrmacpibl=1` + `BrightnessKeys` + `tools/brightness/` LaunchDaemon | @Game-5040 / Acidanthera |
 | **Wi-Fi (MT7925)** | ✅ | `WTLWireless 0.15.5` native macOS Wi-Fi menu (`mtkfe=native mtknativeif=1`) + 5 GHz hotspot | watchthelight-labs |
 | **Bluetooth & Continuity Suite** | ✅ | `WTLWirelessBt` + `BlueToolFixup` + `LegionBtFix` + `BtLeDlFix` + `BtRpaFix` + clean upstream AWDL (PR #17, `awdl-full-test` without local 31/32 hack): **AirDrop (30–45 MB/s), Universal Control, Apple Watch Unlock, Wired/Wireless Sidecar (60 fps hardware NVENC HEVC 420 via NullMoth 3.4.1 `NVMTL_NVENCVT=1` + `SidecarFix-NV` + `sidecar-fit-macos` daemon for Full Screen/Sidebar/Touch Bar), Continuity Camera effects & Wireless Desk View (`continuity-camera-caps` v1.1 allowlisted)** | KSLengYu / @Game-5040 / @xiaoyizpast |
@@ -71,8 +71,8 @@ Hackintosh-OMEN-8f06/
 ├── mic/                         # Built-in dual mic driver (Game-5040/acp6x-pdm-macos, MIT)
 ├── audio/                       # 10-band speaker EQ (BlackHole + CamillaDSP)
 ├── drivers/                     # Integrated MIT driver source repos (s5usbkill, gputemp, continuity-camera-caps, sidecar-fit-macos)
-├── tools/                       # 11 utility toolkits (display-hidpi, brightness, s5usb, clamshell, wifi, etc.)
-├── docs/                        # Complete 22-section install guide + 8 deep-dive technical reports (bilingual)
+├── tools/                       # 11 utility toolkits (display-hidpi, hidpi BAR1/cache fixes, brightness, s5usb, clamshell, wifi, etc.)
+├── docs/                        # Complete 22-section install guide + deep-dive technical reports (bilingual)
 ├── snippets/                    # OpenCore config.plist reference snippets
 ├── wifi-menu/                   # Archived menu bar Wi-Fi client for macOS 26.0
 ├── CREDITS.md                   # Dedicated per-module attribution & authorship matrix
@@ -82,7 +82,7 @@ Hackintosh-OMEN-8f06/
 ## 4. Essential Pitfalls Quick Reference
 
 1. **Do NOT in-place upgrade macOS 15 → 26**: Always create a fresh APFS volume and clean-install macOS 26.7.3 (see [docs/INSTALL-GUIDE-8F06.md](docs/INSTALL-GUIDE-8F06.md) Section 1).
-2. **240Hz stutter / Electron flicker / Blender crash**: Keep stock `/Library/GPUBundles/nvmtl/nvrm610.conf` (no `NVMTL_TILE_SHADING=1` or sync flags), do **not** enable `nvfbvrr=1` on the built-in eDP panel, run `sudo bash tools/display-hidpi/install.sh`, and use Zfan's `nvmtl-boost` toggle for Stage Manager smoothness. Full breakdown: **[docs/DISPLAY-SMOOTHNESS-240HZ.md](docs/DISPLAY-SMOOTHNESS-240HZ.md)**.
+2. **240Hz stutter / Electron flicker / Blender crash / RTX 5070 12 GB slow paging**: Keep clean `/Library/GPUBundles/nvmtl/nvrm610.conf` (no `NVMTL_TILE_SHADING=1`, no sync flags, lock `NVMTL_FC_SPEC=0`), do **not** enable `nvfbvrr=1`, run `sudo bash tools/display-hidpi/install.sh`, and use Zfan's `nvmtl-boost`. **RTX 5070 12 GB users**: run `sudo bash tools/hidpi/test-bar1-16g.sh apply` + `sudo bash tools/hidpi/tune-nvrm-conf.sh apply` (16 GB `static-bar1`, **`10.5 → 153.8 fps`**) and `bash tools/hidpi/antigravity-smooth.sh install`. See **[docs/DISPLAY-SMOOTHNESS-240HZ.md](docs/DISPLAY-SMOOTHNESS-240HZ.md)** & **[docs/RTX5070-12GB-BAR1-STATIC-FIX.md](docs/RTX5070-12GB-BAR1-STATIC-FIX.md)**.
 3. **Reboot on shutdown with USB attached**: ACPI `_PTS` is not called by macOS on board 8F06; v2.0.0 includes `S5UsbKill.kext` (IOKit PM tree hook) to fix it cleanly.
 4. **Bluetooth `Address: NULL`**: Enforce load order `WTLWireless` → `Native` → `Bt` → `BlueToolFixup` → `LegionBtFix` → `BtLeDlFix` → `BtRpaFix` with exact 14-byte zero `bluetoothInternalControllerInfo` in NVRAM.
 5. **Silent mic in Chrome / Zoom / WeChat**: Grant TCC permission via `1401 → Tools → Microphone and camera → Allow an app...`.
@@ -123,8 +123,8 @@ Hackintosh-OMEN-8f06/
 | 功能模块 | 状态 | 实现方案 | 主要来源 |
 |---|---|---|---|
 | **引导与多系统** | ✅ | OpenCore 1.0.9，支持 Windows 双系统（含 HP 固件 `bootmgfw` 安全占位模式）与 Ubuntu 三系统 | @xiaoyizpast & @Game-5040 |
-| **显卡 Metal 4** | ✅ | NullMoth NVIDIA 驱动 **3.4.1**（通过 [1401](https://github.com/nullmoth/1401) 安装，保持默认干净 `nvrm610.conf`） | NullMoth |
-| **内屏 240Hz + HiDPI** | ✅ | Apple Retina Display Override（`tools/display-hidpi/`）+ `nvfbhidpi=1 nvfbdsr=1`（解锁 1440×900..2048×1280 @ 240Hz；移除 `nvfbvrr=1` 根治 Electron 闪烁） | @xiaoyizpast |
+| **显卡 Metal 4** | ✅ | NullMoth NVIDIA 驱动 **3.4.1**（通过 [1401](https://github.com/nullmoth/1401) 安装，保持默认干净 `nvrm610.conf` 或使用 `tools/hidpi/tune-nvrm-conf.sh` 写入安全缓存） | NullMoth |
+| **内屏 240Hz + HiDPI & 12 GB 显存分页根治** | ✅ | Apple Retina Display Override（`tools/display-hidpi/`）+ `nvfbhidpi=1 nvfbdsr=1`（移除 `nvfbvrr=1` 根治 Electron 闪烁）；**RTX 5070 12 GB**：可选 16 GB Static BAR1（`tools/hidpi/test-bar1-16g.sh`，**页表提速 13.0×**）+ 安全缓存（锁 `NVMTL_FC_SPEC=0`，**`10.5 → 153.8 fps`**）+ Antigravity 防显存风暴启动器（见[文档](docs/RTX5070-12GB-BAR1-STATIC-FIX.md)） | @xiaoyizpast & @Game-5040 |
 | **硬件背光 + 重启记忆** | ✅ | `nvrmacpibl=1` + `BrightnessKeys` + `tools/brightness/` LaunchDaemon | @Game-5040 / Acidanthera |
 | **Wi-Fi (MT7925)** | ✅ | `WTLWireless 0.15.5` 原生 macOS 菜单前端（`mtkfe=native mtknativeif=1`），含 5 GHz 热点支持 | watchthelight-labs |
 | **蓝牙 & 连续互通全家桶** | ✅ | `WTLWirelessBt` + `BlueToolFixup` + `LegionBtFix` + `BtLeDlFix` + `BtRpaFix` + 纯净上游 AWDL（PR #17 `awdl-full-test`，已移除本地 31/32 补丁）：**AirDrop 双向（30–45 MB/s）、通用控制、Apple Watch 解锁、有线/无线 Sidecar（NullMoth 3.4.1 硬件 NVENC HEVC 420 满帧 60 fps + `sidecar-fit-macos` 全屏/边栏/触控栏自愈守护）、连续互通相机特效与无线桌上视角（`continuity-camera-caps` v1.1 进程白名单版）** | KSLengYu / @Game-5040 / @xiaoyizpast |
@@ -152,7 +152,7 @@ v2.0.0 **彻底从零重构了 Windows 与 macOS 双端安装及完善程序**�
 ## 三、关键避坑速查（必看）
 
 1. **不要从 macOS 15 原地升级到 26**：保留原卷并新建 APFS 卷全新安装 26.7.3，详见 [`docs/INSTALL-GUIDE-8F06.md`](docs/INSTALL-GUIDE-8F06.md) 第一节。
-2. **240Hz 掉帧 / Electron 闪烁 / Blender 闪退**：保持 `/Library/GPUBundles/nvmtl/nvrm610.conf` 默认干净配置（不开启 `NVMTL_TILE_SHADING=1` 或同步锁帧项），不在 `boot-args` 开 `nvfbvrr=1`，运行 `sudo bash tools/display-hidpi/install.sh` 并在 Zfan 开启 `nvmtl-boost` 电源联动。完整排障指南见 **[docs/DISPLAY-SMOOTHNESS-240HZ.md](docs/DISPLAY-SMOOTHNESS-240HZ.md)**。
+2. **240Hz 掉帧 / Electron 闪烁 / Blender 闪退 / RTX 5070 12 GB 显存分页慢**：保持 `/Library/GPUBundles/nvmtl/nvrm610.conf` 干净配置（不开启 `NVMTL_TILE_SHADING=1` 或同步锁帧项，锁定 `NVMTL_FC_SPEC=0`），不在 `boot-args` 开 `nvfbvrr=1`，运行 `sudo bash tools/display-hidpi/install.sh` 并在 Zfan 开启 `nvmtl-boost`。**RTX 5070 12 GB 用户**：运行 `sudo bash tools/hidpi/test-bar1-16g.sh apply` + `sudo bash tools/hidpi/tune-nvrm-conf.sh apply`（16 GB `static-bar1`，**`10.5 → 153.8 fps`**）并安装 `bash tools/hidpi/antigravity-smooth.sh install`。完整指南见 **[docs/DISPLAY-SMOOTHNESS-240HZ.md](docs/DISPLAY-SMOOTHNESS-240HZ.md)** 与 **[docs/RTX5070-12GB-BAR1-STATIC-FIX.md](docs/RTX5070-12GB-BAR1-STATIC-FIX.md)**。
 3. **接 USB 关机变重启**：8F06 上 macOS 不调用 ACPI `_PTS`，v2.0.0 默认集成 `S5UsbKill.kext` 彻底根治。
 4. **蓝牙 `Address: NULL`**：严格保持 `WTLWireless` → `Native` → `Bt` → `BlueToolFixup` → `LegionBtFix` → `BtLeDlFix` → `BtRpaFix` 顺序，NVRAM `bluetoothInternalControllerInfo` 精确 14 字节零值。
 5. **第三方 App 录内置麦无声**：在 `1401 → Tools → Microphone and camera → Allow an app...` 授予 TCC 麦克风权限。
